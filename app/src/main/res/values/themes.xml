@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.BitcoinDashboard" parent="Theme.AppCompat.NoActionBar">
+        <!-- Vollbild, dunkle Statusbar passend zum Dashboard -->
+        <item name="android:windowBackground">#06060f</item>
+        <item name="android:statusBarColor">#06060f</item>
+        <item name="android:navigationBarColor">#06060f</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>

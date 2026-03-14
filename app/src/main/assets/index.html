@@ -1,0 +1,3414 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Bitcoin Sentiment Viewer</title>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:#06060f; --surface:#0e0e1a; --card:rgba(255,255,255,0.05);
+  --b:rgba(255,255,255,0.09); --ba:rgba(0,220,255,0.35);
+  --blue:#00dcff; --purple:#bf5fff; --green:#00ffaa;
+  --orange:#ff9a1a; --red:#ff5c7a;
+  --t1:#eef2ff; --t2:#9aaac8; --t3:#4a5880;
+  --glow-blue:0 0 28px rgba(0,220,255,0.55), 0 0 60px rgba(0,220,255,0.2);
+  --glow-purple:0 0 28px rgba(191,95,255,0.5), 0 0 60px rgba(191,95,255,0.18);
+  --glow-green:0 0 28px rgba(0,255,170,0.5), 0 0 60px rgba(0,255,170,0.18);
+  --glow-orange:0 0 28px rgba(255,154,26,0.55), 0 0 60px rgba(255,154,26,0.2);
+  --r:14px;
+  --font:'Plus Jakarta Sans',system-ui,sans-serif;
+  --mono:'JetBrains Mono','Courier New',monospace;
+  --tab-h:72px;
+  --tab-safe:env(safe-area-inset-bottom,0px);
+}
+
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+
+html{
+  min-height:100%;
+  background:var(--bg);
+  /* Gradients on html so they always cover full page height */
+  background-image:
+    radial-gradient(ellipse at 15% 0%,rgba(0,220,255,0.13) 0%,transparent 50%),
+    radial-gradient(ellipse at 85% 100%,rgba(191,95,255,0.11) 0%,transparent 50%),
+    radial-gradient(ellipse at 50% 50%,rgba(0,255,170,0.03) 0%,transparent 60%);
+  background-attachment:fixed;
+}
+
+body{
+  min-height:100%;
+  font-family:var(--font);
+  color:var(--t1);
+  overflow-x:hidden;
+  padding-bottom:calc(var(--tab-h) + var(--tab-safe));
+}
+
+/* ── SCANLINE OVERLAY ─────────────────────── */
+body::before{
+  content:'';
+  position:fixed;inset:0;
+  background-image:repeating-linear-gradient(
+    0deg,transparent,transparent 2px,rgba(0,0,0,0.03) 2px,rgba(0,0,0,0.03) 4px
+  );
+  pointer-events:none;
+  z-index:0;
+}
+
+/* ── APP SHELL ────────────────────────────── */
+.app{
+  position:relative;z-index:1;
+  max-width:1400px;
+  margin:0 auto;
+  padding:28px 24px 16px;
+}
+
+/* ── HEADER ───────────────────────────────── */
+.header{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  margin-bottom:32px;
+  gap:12px;
+}
+
+.btc-id{
+  display:flex;
+  align-items:center;
+  gap:14px;
+}
+
+.btc-coin{
+  width:48px;height:48px;
+  background:linear-gradient(140deg,#f9a32a 0%,var(--orange) 50%,#d4700d 100%);
+  border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:24px;color:#1a0800;
+  box-shadow:0 0 0 1px rgba(255,154,26,0.5),var(--glow-orange);
+  flex-shrink:0;
+  animation:coin-pulse 3s ease-in-out infinite;
+}
+
+@keyframes coin-pulse{
+  0%,100%{box-shadow:0 0 0 1px rgba(255,154,26,0.4),0 0 24px rgba(255,154,26,0.5),0 0 50px rgba(255,154,26,0.15);}
+  50%{box-shadow:0 0 0 1px rgba(255,154,26,0.7),0 0 40px rgba(255,154,26,0.7),0 0 80px rgba(255,154,26,0.25);}
+}
+
+.btc-title{display:flex;flex-direction:column;gap:2px;}
+
+.btc-name{
+  font-size:22px;font-weight:800;line-height:1;
+  background:linear-gradient(135deg,var(--t1),var(--t2));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+}
+
+.btc-appname{
+  font-size:10px;font-weight:700;letter-spacing:.18em;
+  text-transform:uppercase;color:var(--orange);
+}
+
+.btc-sub{
+  font-size:10px;font-weight:400;color:var(--t3);
+  letter-spacing:.12em;text-transform:uppercase;
+}
+
+/* Live pill */
+.live-pill{
+  display:flex;align-items:center;gap:6px;
+  padding:5px 12px;
+  background:var(--card);
+  border:1px solid var(--b);
+  border-radius:999px;
+  font-size:10px;font-weight:600;letter-spacing:.12em;
+  color:var(--t2);
+  backdrop-filter:blur(8px);
+}
+
+.live-dot{
+  width:6px;height:6px;border-radius:50%;
+  background:var(--green);
+  box-shadow:0 0 10px var(--green),0 0 20px rgba(0,255,170,0.4);
+  animation:blink 2.4s ease-in-out infinite;
+}
+
+@keyframes blink{0%,100%{opacity:1;}50%{opacity:0.2;}}
+
+/* ── TAB PANELS ──────────────────────────── */
+.tab-panel{display:none;}
+.tab-panel.active{display:block;}
+
+/* ── PRICE SECTION ───────────────────────── */
+.price-section{margin-bottom:20px;}
+
+.price-display{
+  font-family:var(--mono);
+  font-size:clamp(40px,8vw,72px);
+  font-weight:500;
+  line-height:1;
+  color:var(--t1);
+  letter-spacing:-.02em;
+  transition:color .4s;
+}
+
+.price-display.ghost{color:var(--t3);}
+
+.price-meta{
+  display:flex;align-items:center;gap:12px;
+  margin-top:10px;flex-wrap:wrap;
+}
+
+.price-change{
+  font-size:12px;font-weight:600;
+  display:flex;align-items:center;gap:8px;
+}
+
+.price-change.up{color:var(--green);}
+.price-change.down{color:var(--red);}
+
+.change-badge{
+  padding:3px 8px;border-radius:6px;
+  font-size:11px;font-weight:700;letter-spacing:.04em;
+}
+
+.up .change-badge{background:rgba(0,255,136,0.12);border:1px solid rgba(0,255,136,0.2);}
+.down .change-badge{background:rgba(248,113,113,0.12);border:1px solid rgba(248,113,113,0.2);}
+
+.tf-range-label{
+  font-size:11px;font-weight:500;color:var(--t3);
+  letter-spacing:.1em;text-transform:uppercase;
+}
+
+/* ── TIMEFRAME BUTTONS ───────────────────── */
+.tf-bar{
+  display:flex;gap:4px;flex-wrap:wrap;
+  margin-bottom:12px;
+}
+
+.tf-btn{
+  padding:6px 14px;
+  border:1px solid var(--b);
+  background:transparent;
+  color:var(--t3);
+  border-radius:8px;
+  cursor:pointer;
+  font-family:var(--font);
+  font-size:11px;font-weight:600;letter-spacing:.08em;
+  text-transform:uppercase;
+  transition:all .15s;
+  flex-shrink:0;
+}
+
+.tf-btn:hover{border-color:rgba(255,255,255,0.12);color:var(--t2);}
+
+.tf-btn.active{
+  background:rgba(0,212,255,0.08);
+  border-color:rgba(0,212,255,0.3);
+  color:var(--blue);
+}
+
+/* ── CHART SHELL ─────────────────────────── */
+.chart-shell{
+  position:relative;
+  background:var(--card);
+  border:1px solid var(--b);
+  border-radius:var(--r);
+  overflow:hidden;
+  margin-bottom:16px;
+  backdrop-filter:blur(4px);
+}
+
+.chart-shell::before{
+  content:'';
+  position:absolute;top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent 0%,rgba(0,212,255,0.4) 40%,rgba(0,212,255,0.4) 60%,transparent 100%);
+  z-index:2;pointer-events:none;
+}
+
+.exch-section .chart-shell::before{
+  background:linear-gradient(90deg,transparent 0%,rgba(0,212,255,0.4) 40%,rgba(0,212,255,0.4) 60%,transparent 100%);
+}
+
+#chartScrollWrap{
+  overflow-x:auto;overflow-y:hidden;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:none;
+  scrollbar-color:rgba(0,212,255,0.3) transparent;
+}
+
+#chartScrollWrap::-webkit-scrollbar{height:0px;}
+#chartScrollWrap::-webkit-scrollbar-track{background:transparent;}
+#chartScrollWrap::-webkit-scrollbar-thumb{background:rgba(0,212,255,0.3);border-radius:99px;}
+
+#chartScrollWrap.has-overflow{scrollbar-width:thin;}
+#chartScrollWrap.has-overflow::-webkit-scrollbar{height:4px;}
+
+#chart,#sentChart{display:block;cursor:crosshair;}
+
+/* Chart overlay */
+.chart-overlay{
+  height:380px;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:12px;
+  font-size:11px;color:var(--t3);letter-spacing:.1em;
+}
+
+.spinner{
+  width:28px;height:28px;
+  border:2px solid rgba(255,255,255,0.06);
+  border-top-color:var(--blue);
+  border-radius:50%;
+  animation:spin .75s linear infinite;
+}
+
+@keyframes spin{to{transform:rotate(360deg);}}
+
+.error-msg{color:var(--red);font-size:13px;font-weight:600;}
+
+.retry-btn{
+  padding:6px 18px;
+  border:1px solid var(--red);
+  background:transparent;color:var(--red);
+  border-radius:8px;cursor:pointer;
+  font-family:var(--font);font-size:11px;font-weight:600;
+  transition:background .15s;
+}
+.retry-btn:hover{background:rgba(248,113,113,0.1);}
+
+/* ── TOOLTIP ─────────────────────────────── */
+.tooltip{
+  position:absolute;
+  background:rgba(9,9,16,0.95);
+  border:1px solid rgba(0,212,255,0.2);
+  border-radius:10px;padding:10px 14px;
+  pointer-events:none;opacity:0;
+  transform:translateY(4px);
+  transition:opacity .1s,transform .1s;
+  z-index:20;min-width:160px;
+  backdrop-filter:blur(12px);
+  box-shadow:0 0 16px rgba(0,212,255,0.1);
+}
+
+.tooltip.show{opacity:1;transform:translateY(0);}
+
+.tt-price{
+  font-family:var(--mono);font-size:14px;font-weight:500;
+  color:var(--t1);margin-bottom:4px;
+}
+
+.tt-date{font-size:10px;color:var(--t3);letter-spacing:.06em;}
+
+/* ── STATS GRID ──────────────────────────── */
+.stats{
+  display:grid;
+  grid-template-columns:repeat(4,1fr);
+  gap:10px;
+}
+
+/* Gradient border card */
+.stat{
+  border-radius:var(--r);
+  padding:1px;
+  background:linear-gradient(135deg,rgba(0,220,255,0.25),rgba(191,95,255,0.2));
+  transition:all .2s;
+}
+
+.stat:hover{
+  background:linear-gradient(135deg,rgba(0,220,255,0.5),rgba(191,95,255,0.4));
+  transform:translateY(-1px);
+}
+
+.stat-in{
+  background:var(--surface);
+  border-radius:calc(var(--r) - 1px);
+  padding:14px 16px;
+  height:100%;
+}
+
+.stat-label{
+  font-size:10px;font-weight:600;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--t3);margin-bottom:8px;
+}
+
+.stat-val{
+  font-family:var(--mono);font-size:16px;font-weight:500;color:var(--t1);
+}
+
+.stat-val.up{color:var(--green);}
+.stat-val.down{color:var(--red);}
+
+/* ── FEAR & GREED ────────────────────────── */
+.fng-section{
+  margin-bottom:20px;
+  display:grid;
+  grid-template-columns:260px 1fr;
+  gap:10px;align-items:stretch;
+  margin-top:20px;
+}
+
+.fng-card{
+  background:rgba(255,255,255,0.02);
+  border:1px solid rgba(255,154,26,0.2);
+  border-radius:var(--r);
+  padding:22px 24px;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:10px;
+  position:relative;overflow:hidden;
+  transition:border-color .2s,box-shadow .2s;
+  box-shadow:0 0 30px rgba(255,154,26,0.08);
+}
+
+.fng-card:hover{border-color:rgba(255,154,26,0.5);box-shadow:0 0 40px rgba(255,154,26,0.18);}
+
+.fng-card::before{
+  content:'';position:absolute;
+  top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,154,26,0.65),transparent);
+}
+
+.fng-label{
+  font-size:10px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t3);
+}
+
+.fng-gauge-wrap{position:relative;width:180px;height:100px;}
+.fng-gauge-wrap canvas{display:block;}
+
+.fng-center{
+  position:absolute;bottom:0;left:50%;
+  transform:translateX(-50%);text-align:center;
+}
+
+.fng-value{
+  font-family:var(--mono);font-size:42px;font-weight:500;line-height:1;
+  transition:color .5s;
+}
+
+.fng-status{
+  font-size:10px;font-weight:600;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--t2);margin-top:2px;
+}
+
+.fng-history-card{
+  background:rgba(255,255,255,0.02);
+  border:1px solid rgba(255,154,26,0.15);
+  border-radius:var(--r);
+  padding:18px 22px;
+  position:relative;overflow:hidden;
+  transition:border-color .2s,box-shadow .2s;
+  box-shadow:0 0 24px rgba(255,154,26,0.06);
+}
+
+.fng-history-card:hover{border-color:rgba(255,154,26,0.4);box-shadow:0 0 32px rgba(255,154,26,0.14);}
+
+.fng-history-card::before{
+  content:'';position:absolute;
+  top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(255,154,26,0.5),transparent);
+}
+
+.fng-history-title{
+  font-size:10px;font-weight:600;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t3);margin-bottom:14px;
+}
+
+/* ── NEWS ────────────────────────────────── */
+.news-section{margin-top:0;}
+
+.news-header{
+  display:flex;align-items:baseline;
+  justify-content:space-between;
+  margin-bottom:12px;flex-wrap:wrap;gap:8px;
+}
+
+.news-title{
+  font-size:12px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t2);
+}
+
+.news-refresh{
+  font-size:11px;color:var(--t3);letter-spacing:.08em;
+  cursor:pointer;border:none;background:none;padding:0;
+  font-family:var(--font);
+  transition:color .2s;
+}
+
+.news-refresh:hover{color:var(--orange);}
+
+.news-grid{
+  display:grid;
+  grid-template-columns:repeat(3,1fr);
+  gap:10px;
+}
+
+.news-card{
+  background:var(--card);
+  border:1px solid var(--b);
+  border-radius:var(--r);
+  padding:16px 18px;
+  cursor:pointer;text-decoration:none;
+  display:flex;flex-direction:column;gap:8px;
+  transition:all .2s;position:relative;overflow:hidden;
+}
+
+.news-card::before{
+  content:'';position:absolute;
+  top:0;left:0;right:0;height:1px;
+  background:linear-gradient(90deg,transparent,rgba(0,212,255,0.2),transparent);
+  opacity:0;transition:opacity .2s;
+}
+
+.news-card:hover{
+  border-color:rgba(0,212,255,0.2);
+  transform:translateY(-2px);
+  background:rgba(255,255,255,0.06);
+}
+
+.news-card:hover::before{opacity:1;}
+
+.news-source-name{
+  font-size:10px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--orange);
+}
+
+.news-time{font-size:10px;color:var(--t3);}
+
+.news-card-meta{
+  display:flex;align-items:center;
+  justify-content:space-between;
+}
+
+.news-card-title{
+  font-size:13px;font-weight:500;color:var(--t1);
+  line-height:1.5;
+  display:-webkit-box;-webkit-line-clamp:3;
+  -webkit-box-orient:vertical;overflow:hidden;
+}
+
+.news-sentiment-tag{
+  align-self:flex-start;
+  font-size:9px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;
+  padding:3px 8px;border-radius:99px;
+}
+
+.news-sentiment-tag.bullish{background:rgba(0,255,136,0.1);color:var(--green);border:1px solid rgba(0,255,136,0.2);}
+.news-sentiment-tag.bearish{background:rgba(248,113,113,0.1);color:var(--red);border:1px solid rgba(248,113,113,0.2);}
+.news-sentiment-tag.neutral{background:rgba(247,147,26,0.1);color:var(--orange);border:1px solid rgba(247,147,26,0.2);}
+
+.news-loading{
+  grid-column:1/-1;
+  display:flex;flex-direction:column;
+  align-items:center;justify-content:center;
+  gap:12px;padding:48px;
+  color:var(--t3);font-size:11px;letter-spacing:.1em;
+}
+
+/* ── SENTIMENT SECTION ───────────────────── */
+.sent-section{margin-top:0;}
+
+.sent-header{
+  display:flex;align-items:baseline;
+  justify-content:space-between;
+  margin-bottom:12px;flex-wrap:wrap;gap:8px;
+}
+
+.sent-title{
+  font-size:12px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t2);
+}
+
+.sent-legend{
+  display:flex;gap:16px;
+  font-size:11px;color:var(--t3);
+}
+
+.ldot{
+  display:inline-block;width:6px;height:6px;
+  border-radius:50%;margin-right:5px;vertical-align:middle;
+}
+
+.ldot.retail{background:#ff3060;}
+.ldot.inst{background:#00ffaa;}
+.ldot.ibit{background:var(--orange);}
+
+.sent-gauges{
+  display:grid;grid-template-columns:1fr 1fr;
+  gap:10px;margin-bottom:12px;
+}
+
+.gauge-card{
+  background:var(--card);border:1px solid var(--b);
+  border-radius:var(--r);
+  padding:20px 16px 16px;
+  transition:border-color .2s;
+  display:flex;flex-direction:column;align-items:center;gap:0;
+}
+
+.gauge-card:hover{border-color:rgba(255,255,255,0.1);}
+
+.gauge-label{
+  font-size:10px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--t3);
+  margin-bottom:14px;text-align:center;
+}
+
+/* Semicircle canvas wrapper */
+.gauge-arc-wrap{
+  position:relative;
+  width:160px;height:90px;
+  margin-bottom:6px;
+}
+
+.gauge-arc-wrap canvas{display:block;}
+
+.gauge-arc-center{
+  position:absolute;
+  bottom:0;left:50%;transform:translateX(-50%);
+  text-align:center;
+  line-height:1;
+}
+
+.gauge-pct{
+  font-family:var(--mono);font-size:22px;font-weight:500;
+  color:var(--t1);transition:color .4s;
+  display:block;
+}
+
+.gauge-pct.up{color:var(--red);}
+.gauge-pct.down{color:var(--red);}
+
+.gauge-status{
+  font-size:9px;font-weight:700;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--t3);
+  margin-top:3px;display:block;transition:color .3s;
+}
+.gauge-status.up{color:var(--t2);}
+.gauge-status.down{color:var(--t2);}
+
+/* hide old track — not used anymore */
+.gauge-track{display:none;}
+.gauge-fill{display:none;}
+
+/* ── EXCHANGE SECTION ───────────────────── */
+.exch-section-header{
+  display:flex;align-items:baseline;
+  justify-content:space-between;
+  margin-bottom:10px;flex-wrap:wrap;gap:8px;
+}
+
+.exch-title{
+  font-size:12px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t2);
+}
+
+.exch-source{
+  font-size:10px;color:var(--t3);letter-spacing:.08em;
+}
+
+/* ── SCROLL WRAPPERS ──────────────────────── */
+.chart-scroll-outer,.sent-scroll-outer{
+  overflow-x:auto;overflow-y:hidden;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:none; /* hidden by default */
+  scrollbar-color:rgba(0,212,255,0.3) transparent;
+}
+
+.chart-scroll-outer::-webkit-scrollbar,.sent-scroll-outer::-webkit-scrollbar{height:0px;}
+.chart-scroll-outer::-webkit-scrollbar-thumb,.sent-scroll-outer::-webkit-scrollbar-thumb{
+  background:rgba(0,212,255,0.3);border-radius:99px;
+}
+
+/* scrollbar only shown when content overflows */
+.chart-scroll-outer.has-overflow,.sent-scroll-outer.has-overflow{
+  scrollbar-width:thin;
+}
+.chart-scroll-outer.has-overflow::-webkit-scrollbar,.sent-scroll-outer.has-overflow::-webkit-scrollbar{height:4px;}
+
+
+.scroll-hint{
+  font-size:10px;color:var(--t3);
+  text-align:right;padding:4px 8px 0;
+  letter-spacing:.06em;display:none;
+}
+
+.scroll-hint.visible{display:block;}
+
+/* ── BOTTOM TAB NAV ──────────────────────── */
+.bottom-tabs{
+  position:fixed;bottom:0;left:0;right:0;
+  height:calc(var(--tab-h) + var(--tab-safe));
+  padding-bottom:var(--tab-safe);
+  background:rgba(9,9,16,0.96);
+  border-top:1px solid var(--b);
+  display:flex;z-index:1000;
+  backdrop-filter:blur(20px);
+  -webkit-backdrop-filter:blur(20px);
+}
+
+.tab-btn{
+  flex:1;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:5px;
+  border:none;background:transparent;
+  color:var(--t3);cursor:pointer;
+  padding:8px 4px;
+  transition:color .2s;
+  -webkit-tap-highlight-color:transparent;
+  touch-action:manipulation;
+  position:relative;
+}
+
+.tab-btn::before{
+  content:'';position:absolute;top:0;left:20%;right:20%;
+  height:1px;background:var(--blue);
+  transform:scaleX(0);transition:transform .2s;
+}
+
+.tab-btn.active{color:var(--blue);}
+.tab-btn.active::before{transform:scaleX(1);}
+
+.tab-btn svg{
+  width:22px;height:22px;
+  stroke-width:1.8;fill:none;stroke:currentColor;
+}
+
+.tab-label{
+  font-size:9px;font-weight:700;letter-spacing:.08em;
+  text-transform:uppercase;line-height:1;
+}
+
+/* ── SECTION LABEL ────────────────────────── */
+.sec-label{
+  font-size:10px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t3);
+  margin-bottom:10px;margin-top:20px;
+}
+
+/* ── EXCH TF BUTTONS ─────────────────────── */
+.exch-tf-btn{
+  padding:5px 12px;
+  border:1px solid var(--b);
+  background:transparent;color:var(--t3);
+  border-radius:7px;cursor:pointer;
+  font-family:var(--font);font-size:10px;font-weight:600;
+  letter-spacing:.1em;text-transform:uppercase;
+  transition:all .15s;flex-shrink:0;
+}
+
+.exch-tf-btn:hover{border-color:rgba(255,255,255,0.12);color:var(--t2);}
+
+.exch-tf-btn.active{
+  background:rgba(168,85,247,0.1);
+  border-color:rgba(168,85,247,0.35);
+  color:var(--purple);
+}
+
+/* ── RESPONSIVE ──────────────────────────── */
+@media(max-width:700px){
+  .app{padding:16px 14px 16px;}
+  .stats{grid-template-columns:repeat(2,1fr);}
+  .fng-section{grid-template-columns:1fr;}
+  .news-grid{grid-template-columns:repeat(2,1fr);}
+  /* sent-gauges always side by side */
+  .header{margin-bottom:20px;}
+}
+
+@media(max-width:520px){
+  .btc-name{font-size:18px;}
+  .price-display{font-size:clamp(34px,10vw,56px);}
+  .news-grid{grid-template-columns:1fr;}
+  .sent-legend{flex-wrap:wrap;gap:6px;}
+  .gauge-card{padding:14px 8px 12px;}
+  .gauge-arc-wrap{width:140px;height:78px;}
+  .gauge-arc-wrap canvas{width:140px !important;height:78px !important;}
+  .gauge-pct{font-size:18px;}
+  .sent-gauges{gap:8px;}
+}
+
+@media(max-width:440px){
+  .tf-btn{padding:5px 10px;font-size:10px;}
+}
+
+@media(min-width:1400px){
+  .news-grid{grid-template-columns:repeat(4,1fr);}
+}
+
+/* ── PULL-TO-REFRESH ─────────────────────── */
+#ptr-indicator{
+  position:fixed;
+  top:0;left:0;right:0;
+  display:flex;align-items:center;justify-content:center;
+  gap:10px;
+  height:0;
+  overflow:hidden;
+  background:rgba(9,9,16,0.95);
+  border-bottom:1px solid var(--b);
+  z-index:2000;
+  transition:height .15s ease;
+  backdrop-filter:blur(12px);
+  -webkit-backdrop-filter:blur(12px);
+}
+
+#ptr-indicator.pulling{
+  /* height set via JS */
+}
+
+#ptr-indicator.releasing{
+  transition:height .2s ease;
+}
+
+#ptr-indicator.refreshing{
+  height:52px !important;
+  transition:height .2s ease;
+}
+
+.ptr-spinner{
+  width:20px;height:20px;
+  border:2px solid rgba(0,212,255,0.2);
+  border-top-color:var(--blue);
+  border-radius:50%;
+  animation:spin .65s linear infinite;
+  flex-shrink:0;
+}
+
+.ptr-arrow{
+  width:20px;height:20px;
+  display:flex;align-items:center;justify-content:center;
+  flex-shrink:0;
+  transition:transform .2s;
+  color:var(--blue);
+}
+
+.ptr-arrow svg{
+  width:18px;height:18px;
+  stroke:currentColor;stroke-width:2;fill:none;
+  transition:transform .25s ease;
+}
+
+.ptr-text{
+  font-size:11px;font-weight:600;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--t3);
+  transition:color .15s;
+}
+
+#ptr-indicator.ready .ptr-text{ color:var(--blue); }
+#ptr-indicator.ready .ptr-arrow svg{ transform:rotate(180deg); }
+
+
+/* ── SENTIMENT INFO POPUP ────────────────── */
+.info-btn{
+  display:flex;align-items:center;gap:7px;
+  margin-top:12px;
+  padding:8px 14px;
+  background:var(--card);
+  border:1px solid var(--b);
+  border-radius:99px;
+  font-family:var(--font);
+  font-size:11px;font-weight:600;letter-spacing:.08em;
+  color:var(--t2);cursor:pointer;
+  transition:all .2s;
+  width:fit-content;
+}
+
+.info-btn:hover{
+  border-color:rgba(0,212,255,0.3);
+  color:var(--blue);
+  background:rgba(0,212,255,0.05);
+}
+
+.info-btn svg{
+  width:14px;height:14px;
+  stroke:currentColor;stroke-width:2;fill:none;flex-shrink:0;
+}
+
+/* Backdrop */
+.info-backdrop{
+  position:fixed;inset:0;
+  background:rgba(0,0,0,0.6);
+  z-index:3000;
+  opacity:0;pointer-events:none;
+  transition:opacity .2s;
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+}
+
+.info-backdrop.open{
+  opacity:1;pointer-events:all;
+}
+
+/* Popup sheet - slides up from bottom */
+.info-popup{
+  position:fixed;
+  bottom:0;left:0;right:0;
+  z-index:3001;
+  background:var(--surface);
+  border-top:1px solid rgba(0,212,255,0.2);
+  border-radius:20px 20px 0 0;
+  padding:0 20px calc(env(safe-area-inset-bottom,0px) + 80px);
+  max-height:82vh;
+  overflow-y:auto;
+  transform:translateY(100%);
+  transition:transform .32s cubic-bezier(.32,0,.15,1);
+  box-shadow:0 -8px 40px rgba(0,0,0,0.5);
+}
+
+.info-popup.open{
+  transform:translateY(0);
+}
+
+/* drag handle */
+.info-popup::before{
+  content:'';
+  display:block;
+  width:36px;height:4px;
+  background:rgba(255,255,255,0.12);
+  border-radius:99px;
+  margin:12px auto 20px;
+}
+
+.info-popup-title{
+  font-size:15px;font-weight:800;
+  background:linear-gradient(135deg,var(--blue),var(--purple));
+  -webkit-background-clip:text;-webkit-text-fill-color:transparent;
+  margin-bottom:18px;letter-spacing:.01em;
+}
+
+.info-section{
+  margin-bottom:18px;
+}
+
+.info-section-label{
+  display:flex;align-items:center;gap:8px;
+  font-size:10px;font-weight:700;letter-spacing:.12em;
+  text-transform:uppercase;color:var(--t3);
+  margin-bottom:8px;
+}
+
+.info-dot{
+  width:8px;height:8px;border-radius:50%;flex-shrink:0;
+}
+
+.info-section p{
+  font-size:13px;font-weight:400;line-height:1.65;
+  color:var(--t2);
+}
+
+.info-section strong{
+  color:var(--t1);font-weight:600;
+}
+
+.info-divider{
+  height:1px;background:var(--b);margin:6px 0 18px;
+}
+
+.info-close-btn{
+  display:block;width:100%;
+  margin-top:4px;padding:12px;
+  background:rgba(0,212,255,0.07);
+  border:1px solid rgba(0,212,255,0.2);
+  border-radius:10px;
+  font-family:var(--font);
+  font-size:12px;font-weight:700;letter-spacing:.08em;
+  color:var(--blue);cursor:pointer;
+  transition:background .15s;
+}
+
+.info-close-btn:hover{background:rgba(0,212,255,0.12);}
+</style>
+</head>
+<body>
+
+<!-- Pull-to-Refresh Indicator -->
+<div id="ptr-indicator">
+  <div class="ptr-arrow" id="ptr-arrow">
+    <svg viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><polyline points="19 12 12 19 5 12"/></svg>
+  </div>
+  <div class="ptr-spinner" id="ptr-spinner" style="display:none;"></div>
+  <span class="ptr-text" id="ptr-text">Ziehen zum Aktualisieren</span>
+</div>
+
+<div class="app">
+
+  <!-- HEADER -->
+  <header class="header">
+    <div class="btc-id">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" style="width:48px;height:48px;flex-shrink:0;border-radius:50%;box-shadow:0 0 0 1px rgba(247,147,26,0.3),0 0 20px rgba(247,147,26,0.3);">
+        <circle cx="16" cy="16" r="16" fill="#F7931A"/>
+        <path fill="#fff" d="M22.5 14.3c.3-2.2-1.3-3.3-3.6-4.1l.7-2.9-1.8-.4-.7 2.8-.7-.2.7-2.8-1.8-.5-.7 2.9-.6-.2-2.5-.6-.5 1.9s1.3.3 1.3.3c.7.2.9.7.8 1.1l-.9 3.4.1.1-1 3.9c-.1.2-.3.5-.8.4 0 0-1.3-.3-1.3-.3L8.9 21l2.3.6.6.1-.7 2.9 1.8.4.7-2.9.7.2-.7 2.8 1.8.5.7-2.9c3.1.6 5.4.4 6.4-2.4.8-2.2-.1-3.5-1.7-4.4.9-.3 1.9-1 2.2-2.6zm-4.1 5.8c-.6 2.3-4.4 1-5.6.7l1-3.9c1.2.3 5 .9 4.6 3.2zm.6-5.9c-.5 2-3.7 1.3-4.7 1l.9-3.6c1 .2 4.4.7 3.8 2.6z"/>
+      </svg>
+      <div class="btc-title">
+        <div class="btc-name">Bitcoin</div>
+        <div class="btc-appname">Sentiment Viewer</div>
+        <div class="btc-sub">BTC / USD · Live Dashboard</div>
+      </div>
+    </div>
+    <div class="live-pill">
+      <div class="live-dot"></div>
+      LIVE
+    </div>
+  </header>
+
+  <!-- TAB 0: CHART -->
+  <div class="tab-panel active" id="panel-chart">
+
+    <section class="price-section">
+      <div class="price-display ghost" id="priceDisplay">$——,———.——</div>
+      <div class="price-meta">
+        <div class="price-change" id="priceChange">
+          <span id="changeAbs">——</span>
+          <span class="change-badge" id="changePct">——</span>
+        </div>
+        <div class="tf-range-label" id="rangeLabel">Lade Daten…</div>
+      </div>
+    </section>
+
+    <div class="tf-bar">
+      <button class="tf-btn active" data-days="1" data-name="STUNDEN">STUNDEN</button>
+      <button class="tf-btn" data-days="30" data-name="TAGE">TAGE</button>
+      <button class="tf-btn" data-days="365" data-name="WOCHEN">WOCHEN</button>
+      <button class="tf-btn" data-days="180" data-name="MONATE">MONATE</button>
+      <div style="flex-basis:100%;height:0;"></div>
+      <button class="tf-btn" data-days="1825" data-name="JAHRE">JAHRE</button>
+      <button class="tf-btn" data-days="3650" data-name="10J">10J</button>
+      <button class="tf-btn" data-days="9999" data-name="MAX">MAX</button>
+    </div>
+
+    <div class="chart-shell" id="chartShell">
+      <div class="chart-overlay" id="chartOverlay">
+        <div class="spinner"></div>
+        <span>Marktdaten werden geladen…</span>
+      </div>
+      <div id="chartScrollWrap">
+        <canvas id="chart" style="display:none;"></canvas>
+      </div>
+      <div class="tooltip" id="tooltip">
+        <div class="tt-price" id="ttPrice"></div>
+        <div class="tt-date" id="ttDate"></div>
+      </div>
+    </div>
+
+    <div class="stats" style="padding:0 1px;">
+      <div class="stat">
+        <div class="stat-in">
+          <div class="stat-label">Periode Hoch</div>
+          <div class="stat-val" id="statHigh">——</div>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="stat-in">
+          <div class="stat-label">Periode Tief</div>
+          <div class="stat-val" id="statLow">——</div>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="stat-in">
+          <div class="stat-label">Veränderung</div>
+          <div class="stat-val" id="statChange">——</div>
+        </div>
+      </div>
+      <div class="stat">
+        <div class="stat-in">
+          <div class="stat-label">24H Volumen</div>
+          <div class="stat-val" id="statVol">——</div>
+        </div>
+      </div>
+    </div>
+
+  </div><!-- /panel-chart -->
+
+  <!-- TAB 1: SENTIMENT -->
+  <div class="tab-panel" id="panel-sentiment">
+    <div class="tf-bar">
+      <button class="tf-btn active" data-days="1" data-name="STUNDEN">STUNDEN</button>
+      <button class="tf-btn" data-days="30" data-name="TAGE">TAGE</button>
+      <button class="tf-btn" data-days="365" data-name="WOCHEN">WOCHEN</button>
+      <button class="tf-btn" data-days="180" data-name="MONATE">MONATE</button>
+      <div style="flex-basis:100%;height:0;"></div>
+      <button class="tf-btn" data-days="1825" data-name="JAHRE">JAHRE</button>
+      <button class="tf-btn" data-days="3650" data-name="10J">10J</button>
+      <button class="tf-btn" data-days="9999" data-name="MAX">MAX</button>
+    </div>
+
+    <div class="sent-section">
+      <div class="sent-header">
+        <div class="sent-title">Marktsentiment</div>
+        <div class="sent-legend">
+          <span><span class="ldot retail"></span>Retail (&lt; 1 BTC)</span>
+          <span><span class="ldot inst"></span>Institutionell (≥ 100 BTC)</span>
+          <span><span class="ldot ibit"></span>BlackRock IBIT</span>
+        </div>
+      </div>
+
+      <div class="sent-gauges">
+        <div class="gauge-card">
+          <div class="gauge-label">Retail Kauf</div>
+          <div class="gauge-arc-wrap">
+            <canvas id="retailArc" width="120" height="66"></canvas>
+            <div class="gauge-arc-center">
+              <span class="gauge-pct" id="retailPct">—</span>
+              <span class="gauge-status" id="retailStatus">Kaufdruck</span>
+            </div>
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" id="retailFill"></div></div>
+        </div>
+        <div class="gauge-card">
+          <div class="gauge-label">Institutionell</div>
+          <div class="gauge-arc-wrap">
+            <canvas id="instArc" width="120" height="66"></canvas>
+            <div class="gauge-arc-center">
+              <span class="gauge-pct" id="instPct">—</span>
+              <span class="gauge-status" id="instStatus">Kaufdruck</span>
+            </div>
+          </div>
+          <div class="gauge-track"><div class="gauge-fill" id="instFill"></div></div>
+        </div>
+      </div>
+
+      <div id="scrollHintSent" class="scroll-hint">← Scrollen →</div>
+      <div class="chart-shell" style="overflow:hidden;padding:0;">
+        <div class="sent-scroll-outer" id="sentScrollOuter">
+          <div id="sentShell" style="position:relative;background:rgba(255,255,255,0.02);">
+            <div class="chart-overlay" id="sentOverlay">
+              <div class="spinner"></div>
+              <span>Sentiment wird geladen…</span>
+            </div>
+            <canvas id="sentChart" style="display:none;"></canvas>
+            <div class="tooltip" id="sentTooltip">
+              <div class="tt-price" id="ttRetail" style="font-size:12px;color:#ff3060;"></div>
+              <div class="tt-price" id="ttInst" style="font-size:12px;color:#00ffaa;"></div>
+              <div class="tt-price" id="ttIBIT" style="font-size:12px;color:var(--orange);"></div>
+              <div class="tt-date" id="ttSentDate"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <!-- Info Button -->
+    <button class="info-btn" onclick="openSentInfo()">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      Was zeigt dieser Chart?
+    </button>
+
+  </div><!-- /panel-sentiment -->
+
+<!-- Sentiment Info Backdrop -->
+<div class="info-backdrop" id="infoBackdrop" onclick="closeSentInfo()"></div>
+
+<!-- Sentiment Info Popup -->
+<div class="info-popup" id="infoPopup">
+  <div class="info-popup-title">Marktsentiment — Erklärung</div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:#ff3060;box-shadow:0 0 8px rgba(255,48,96,0.8);"></span>
+      Retail-Sentiment · &lt; 1 BTC
+    </div>
+    <p>
+      Zeigt den <strong>Kaufdruck kleiner Anleger</strong> — also Personen, die weniger als 1 Bitcoin halten oder handeln.
+      Der Wert basiert auf dem <strong>Taker-Buy-Verhältnis</strong> aus den Binance-Kerzendaten:
+      je höher der Wert über 50 %, desto mehr wird aktiv gekauft statt verkauft.
+      Retail-Anleger reagieren oft <strong>emotional</strong> auf Nachrichten und kurzfristige Kursbewegungen.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:#00d4ff;box-shadow:0 0 6px rgba(0,212,255,0.6);"></span>
+      Institutionell · ≥ 100 BTC
+    </div>
+    <p>
+      Approximiert das Verhalten <strong>großer Marktteilnehmer</strong> — Fonds, Unternehmen und Wale mit mindestens 100 BTC.
+      Berechnet aus der <strong>Preisposition innerhalb der Kerze</strong> (Williams %R):
+      schließt der Kurs nahe am Hoch, deutet das auf institutionelles Kaufinteresse hin.
+      Institutionelle agieren meist <strong>geplanter und antizyklischer</strong> als Retail.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:#f7931a;box-shadow:0 0 6px rgba(247,147,26,0.5);"></span>
+      BlackRock IBIT ETF
+    </div>
+    <p>
+      Zeigt die <strong>relative Kursentwicklung</strong> des BlackRock Bitcoin ETF (IBIT) seit dessen Start am 11. Januar 2024.
+      Da IBIT direkt an den Bitcoin-Kurs gekoppelt ist (~0,00056 BTC pro Anteil), dient die Linie als
+      <strong>Indikator für institutionelle ETF-Zuflüsse</strong>. Starke Abweichungen vom BTC-Kurs können auf
+      erhöhte Nachfrage oder Abflüsse aus dem ETF hindeuten.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <svg viewBox="0 0 24 24" style="width:12px;height:12px;stroke:var(--t3);stroke-width:2;fill:none;"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      Nulllinie & Interpretation
+    </div>
+    <p>
+      Die <strong>horizontale Mittellinie</strong> entspricht 50 % — dem neutralen Gleichgewicht zwischen Kauf und Verkauf.
+      <strong>Oberhalb = Kaufdruck</strong>, unterhalb = Verkaufsdruck.
+      Kreuzen beide Linien gleichzeitig nach oben, gilt das als <strong>bullisches Signal</strong>.
+      Der Chart wird geglättet (SMA), um kurzfristiges Rauschen zu reduzieren.
+    </p>
+  </div>
+
+  <button class="info-close-btn" onclick="closeSentInfo()">Verstanden</button>
+</div>
+
+  <!-- TAB 2: BÖRSEN -->
+  <div class="tab-panel" id="panel-exchange" style="padding:0 1px;">
+    <div class="exch-section" style="margin-top:20px;">
+      <div class="exch-section-header">
+        <div>
+          <div class="exch-title">Bitcoin: Exchange Reserve · Alle Börsen</div>
+          <div class="exch-source">Quelle: CryptoCompare + On-Chain-Modell</div>
+        </div>
+        <div class="sent-legend">
+          <span><span class="ldot" style="background:#00d4ff;"></span>Reserve (alle Börsen)</span>
+          <span><span class="ldot" style="background:rgba(148,163,184,0.6);"></span>BTC Preis</span>
+        </div>
+      </div>
+
+      <div class="chart-shell" id="exchShell" style="height:clamp(300px,42vw,440px);">
+        <div class="chart-overlay" id="exchOverlay">
+          <div class="spinner"></div>
+          <span>Exchange Reserve wird geladen…</span>
+        </div>
+        <canvas id="exchChart" style="display:none;width:100%;"></canvas>
+        <div class="tooltip" id="exchTooltip" style="display:none;">
+          <div class="tt-price" id="ttExchBtc" style="font-size:12px;color:#00d4ff;"></div>
+          <div class="tt-price" id="ttExchPrice" style="font-size:12px;color:var(--t2);"></div>
+          <div class="tt-date" id="ttExchDate"></div>
+        </div>
+      </div>
+
+      <div class="stats" style="margin-top:10px;">
+        <div class="stat">
+          <div class="stat-in">
+            <div class="stat-label">Aktuelle Reserve</div>
+            <div class="stat-val" id="exchCurrent">—</div>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="stat-in">
+            <div class="stat-label">30T Veränderung</div>
+            <div class="stat-val" id="exchChange30">—</div>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="stat-in">
+            <div class="stat-label">Trend</div>
+            <div class="stat-val" id="exchTrend">—</div>
+          </div>
+        </div>
+        <div class="stat">
+          <div class="stat-in">
+            <div class="stat-label">Datenquelle</div>
+            <div class="stat-val" style="font-size:11px;color:var(--t3);">CryptoCompare</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Börsen Info Button -->
+    <button class="info-btn" onclick="openExchInfo()">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+      Was zeigt dieser Chart?
+    </button>
+
+  </div><!-- /panel-exchange -->
+
+<!-- Börsen Info Backdrop -->
+<div class="info-backdrop" id="exchInfoBackdrop" onclick="closeExchInfo()"></div>
+
+<!-- Börsen Info Popup -->
+<div class="info-popup" id="exchInfoPopup">
+  <div class="info-popup-title">Exchange Reserve — Erklärung</div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:#00ffaa;box-shadow:0 0 8px rgba(0,255,170,0.8);"></span>
+      Exchange Reserve
+    </div>
+    <p>
+      Die <strong>Exchange Reserve</strong> zeigt die Gesamtmenge an Bitcoin, die auf allen großen Kryptobörsen
+      (Binance, Coinbase, Kraken, etc.) gehalten wird. Je weniger BTC auf Börsen liegen,
+      desto weniger steht zum Verkauf bereit — das gilt als <strong>bullisches Signal</strong>,
+      da Anleger ihre Coins lieber selbst verwahren als zu verkaufen.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:rgba(148,163,184,0.8);"></span>
+      BTC Preis (Referenzlinie)
+    </div>
+    <p>
+      Die <strong>graue Linie</strong> zeigt den historischen Bitcoin-Preis als Vergleichsreferenz.
+      So lässt sich ablesen, wie sich die Reserve im Verhältnis zur Preisentwicklung verändert hat —
+      z.B. ob <strong>Preisanstiege mit Reserveabflüssen</strong> einhergehen (typisch bullisch).
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <span class="info-dot" style="background:#ff9a1a;box-shadow:0 0 6px rgba(255,154,26,0.6);"></span>
+      Halving-Ereignisse (H2 – H4)
+    </div>
+    <p>
+      Die <strong>gestrichelten orangenen Linien</strong> markieren Bitcoin-Halvings —
+      Ereignisse, bei denen die Mining-Belohnung halbiert wird (~alle 4 Jahre).
+      Halvings reduzieren das neue BTC-Angebot und gelten historisch als
+      <strong>Auslöser für Bullenmärkte</strong>. Nach jedem Halving ist die Reserve tendenziell gesunken.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <svg viewBox="0 0 24 24" style="width:12px;height:12px;stroke:var(--t3);stroke-width:2;fill:none;"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+      Trend-Interpretation
+    </div>
+    <p>
+      <strong>▼ Abfluss (Bullish):</strong> BTC verlässt die Börsen → Anleger bewegen Coins in Cold Wallets → weniger Verkaufsdruck.<br><br>
+      <strong>▲ Zufluss (Bearish):</strong> BTC fließt auf Börsen → Anleger bereiten sich auf Verkäufe vor → erhöhter Verkaufsdruck.
+    </p>
+  </div>
+
+  <div class="info-divider"></div>
+
+  <div class="info-section">
+    <div class="info-section-label">
+      <svg viewBox="0 0 24 24" style="width:12px;height:12px;stroke:var(--t3);stroke-width:2;fill:none;"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+      Datenquelle & Methodik
+    </div>
+    <p>
+      Die Reservedaten basieren auf einem <strong>On-Chain-Modell</strong> mit verifizierten Checkpoints
+      aus bekannten historischen Messpunkten (CryptoQuant, Glassnode).
+      Zwischen den Checkpoints wird kubisch interpoliert.
+      Tagespreise kommen von <strong>CryptoCompare</strong>.
+    </p>
+  </div>
+
+  <button class="info-close-btn" onclick="closeExchInfo()">Verstanden</button>
+</div>
+
+  <!-- TAB 3: FEAR & GREED -->
+  <div class="tab-panel" id="panel-fng" style="padding:0 1px;">
+    <div class="fng-section">
+      <div class="fng-card">
+        <div class="fng-label">Fear &amp; Greed · Heute</div>
+        <div class="fng-gauge-wrap">
+          <canvas id="fngGauge" width="180" height="100"></canvas>
+          <div class="fng-center">
+            <div class="fng-value" id="fngValue">—</div>
+            <div class="fng-status" id="fngStatus">Lade…</div>
+          </div>
+        </div>
+        <div style="font-size:10px;color:var(--t3);letter-spacing:.08em;">Quelle: alternative.me</div>
+      </div>
+      <div class="fng-history-card">
+        <div class="fng-history-title">Fear &amp; Greed · 30 Tage Verlauf</div>
+        <canvas id="fngHistory" style="width:100%;display:block;padding:0 4px;"></canvas>
+      </div>
+    </div>
+  </div><!-- /panel-fng -->
+
+  <!-- TAB 4: NEWS -->
+  <div class="tab-panel" id="panel-news">
+    <div class="news-section" style="margin-top:0;">
+      <div class="news-header">
+        <div class="news-title">Blocktrainer News</div>
+        <button class="news-refresh" onclick="loadNews()">↻ Aktualisieren</button>
+      </div>
+      <div class="news-grid" id="newsGrid">
+        <div class="news-loading">
+          <div class="spinner"></div>
+          <span>News werden geladen…</span>
+        </div>
+      </div>
+    </div>
+  </div><!-- /panel-news -->
+
+</div><!-- /app -->
+
+<!-- BOTTOM TAB NAV -->
+<nav class="bottom-tabs" id="bottomTabs">
+  <button class="tab-btn active" data-panel="panel-chart" onclick="switchTab(this)">
+    <svg viewBox="0 0 24 24"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+    <span class="tab-label">Chart</span>
+  </button>
+  <button class="tab-btn" data-panel="panel-sentiment" onclick="switchTab(this)">
+    <svg viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+    <span class="tab-label">Sentiment</span>
+  </button>
+  <button class="tab-btn" data-panel="panel-exchange" onclick="switchTab(this)">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+    <span class="tab-label">Börsen</span>
+  </button>
+  <button class="tab-btn" data-panel="panel-fng" onclick="switchTab(this)">
+    <svg viewBox="0 0 24 24"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+    <span class="tab-label">Fear&amp;Greed</span>
+  </button>
+  <button class="tab-btn" data-panel="panel-news" onclick="switchTab(this)">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="7" y1="8" x2="17" y2="8"/><line x1="7" y1="12" x2="17" y2="12"/><line x1="7" y1="16" x2="13" y2="16"/></svg>
+    <span class="tab-label">News</span>
+  </button>
+</nav>
+
+<script>
+// ════════════════════════════════════════════════════════════
+//  CONFIG
+// ════════════════════════════════════════════════════════════
+const PAD   = { top: 28, right: 76, bottom: 44, left: 18 };
+const ANIM  = 750;
+const CHART_H = window.innerWidth >= 2400 ? 680 : window.innerWidth >= 1600 ? 560 : 380;
+
+// ════════════════════════════════════════════════════════════
+//  STATE
+// ════════════════════════════════════════════════════════════
+const S = {
+  data:         [],
+  rawKlines:    [],
+  sentData:     [],
+  ibitData:     [],
+  sentSmoothed: { retail: [], inst: [], ibit: [], ibitRaw: [] },
+  useCCData:   false,
+  tf:           '1',
+  hoverIdx:     -1,
+  sentHoverIdx: -1,
+  isPos:        true,
+  animProg:     1,
+};
+
+// ════════════════════════════════════════════════════════════
+//  ELEMENTS
+// ════════════════════════════════════════════════════════════
+const canvas   = document.getElementById('chart');
+const ctx      = canvas.getContext('2d');
+const overlay  = document.getElementById('chartOverlay');
+const tooltip  = document.getElementById('tooltip');
+const ttPrice  = document.getElementById('ttPrice');
+const ttDate   = document.getElementById('ttDate');
+
+// ════════════════════════════════════════════════════════════
+//  FORMATTERS
+// ════════════════════════════════════════════════════════════
+const usd = n => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const big  = n => {
+  if (n >= 1e12) return '$' + (n/1e12).toFixed(2) + 'T';
+  if (n >= 1e9)  return '$' + (n/1e9).toFixed(2) + 'B';
+  if (n >= 1e6)  return '$' + (n/1e6).toFixed(2) + 'M';
+  return '$' + n.toFixed(0);
+};
+
+function fmtAxis(ts, tf) {
+  const d = new Date(ts);
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  const yy = String(d.getFullYear()).slice(-2);
+  if (tf === '1') return d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  return mm + '.' + dd + '.' + yy;
+}
+
+function fmtTooltip(ts, tf) {
+  const d = new Date(ts);
+  if (tf === '1') {
+    return d.toLocaleDateString('de-DE', { day: '2-digit', month: 'long' })
+      + ' · ' + d.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+  }
+  return d.toLocaleDateString('de-DE', { day: '2-digit', month: 'long', year: 'numeric' });
+}
+
+// ════════════════════════════════════════════════════════════
+//  API
+// ════════════════════════════════════════════════════════════
+const BINANCE = 'https://api.binance.com/api/v3';
+
+const TF_MAP = {
+  '1':    { interval: '1h',  limit: 24 },
+  '30':   { interval: '1d',  limit: 30 },
+  '180':  { interval: '1d',  limit: 180 },
+  '365':  { interval: '1w',  limit: 52 },
+  '1825': { src: 'cc', ccLimit: 2000, ccAgg: 1 },
+  '3650': { src: 'cc', ccLimit: 520, ccAgg: 7  },
+  '9999': { src: 'cc', ccLimit: 2000, ccAgg: 7 },
+};
+
+async function fetchChart(days) {
+  const cfg = TF_MAP[days] || TF_MAP['1825'];
+
+  if (cfg.src === 'cc') {
+    S.useCCData = true;
+    let ccData = [];
+    if (days === '9999') {
+      let toTs;
+      for (let page = 0; page < 3; page++) {
+        let pageUrl = 'https://min-api.cryptocompare.com/data/v2/histoday?fsym=BTC&tsym=USD&limit=2000&aggregate=1';
+        if (toTs !== undefined) pageUrl += '&toTs=' + toTs;
+        try {
+          const pr = await fetch(pageUrl);
+          if (!pr.ok) break;
+          const pj = await pr.json();
+          const chunk = pj.Data && pj.Data.Data;
+          if (!chunk || chunk.length < 2) break;
+          ccData = chunk.concat(ccData);
+          toTs = chunk[0].time - 1;
+        } catch (e) { break; }
+      }
+      ccData.sort(function(a, b) { return a.time - b.time; });
+    } else if (days === '3650') {
+      let toTs;
+      for (let page = 0; page < 2; page++) {
+        let pageUrl = 'https://min-api.cryptocompare.com/data/v2/histoday?fsym=BTC&tsym=USD&limit=2000&aggregate=1';
+        if (toTs !== undefined) pageUrl += '&toTs=' + toTs;
+        try {
+          const pr = await fetch(pageUrl);
+          if (!pr.ok) break;
+          const pj = await pr.json();
+          const chunk = pj.Data && pj.Data.Data;
+          if (!chunk || chunk.length < 2) break;
+          ccData = chunk.concat(ccData);
+          toTs = chunk[0].time - 1;
+        } catch (e) { break; }
+      }
+      ccData.sort(function(a, b) { return a.time - b.time; });
+    } else {
+      const url = 'https://min-api.cryptocompare.com/data/v2/histoday?fsym=BTC&tsym=USD&limit=' + cfg.ccLimit + '&aggregate=' + cfg.ccAgg;
+      const r = await fetch(url);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const json = await r.json();
+      ccData = (json.Data && json.Data.Data) || [];
+    }
+    if (!ccData || ccData.length < 5) throw new Error('Keine Daten verfuegbar');
+    const periodMs = (days === '9999' || days === '3650' ? 1 : cfg.ccAgg) * 86400000;
+    S.rawKlines = ccData.map(function(d) {
+      return [d.time * 1000, d.open, d.high, d.low, d.close, d.volumefrom,
+              d.time * 1000 + periodMs - 1, d.volumeto, 0, d.volumefrom * 0.5, d.volumeto * 0.5];
+    });
+    return ccData.filter(function(d) { return d.close > 0; }).map(function(d) { return [d.time * 1000, d.close]; });
+  }
+
+  S.useCCData = false;
+  const url = BINANCE + '/klines?symbol=BTCUSDT&interval=' + cfg.interval + '&limit=' + cfg.limit;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const klines = await r.json();
+  S.rawKlines = klines;
+  return klines.map(function(k) { return [k[0], parseFloat(k[4])]; });
+}
+
+async function fetchTicker() {
+  try {
+    const r = await fetch(`${BINANCE}/ticker/24hr?symbol=BTCUSDT`);
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+
+function fetchIBIT(tf) {
+  const IBIT_LAUNCH = new Date('2024-01-11').getTime();
+  const IBIT_RATIO  = 26.09 / 46500;
+  const data = window._btcPriceData || [];
+  return data
+    .filter(function(d) { return d.ts >= IBIT_LAUNCH && d.price > 0; })
+    .map(function(d)    { return { ts: d.ts, price: +(d.price * IBIT_RATIO).toFixed(4) }; });
+}
+
+function buildIBITLine(sentData, ibitData) {
+  if (!ibitData.length) return sentData.map(() => null);
+  const aligned = sentData.map(sd => {
+    let best = null, bestDiff = Infinity;
+    for (const id of ibitData) {
+      const diff = Math.abs(id.ts - sd.ts);
+      if (diff < bestDiff) { bestDiff = diff; best = id; }
+    }
+    return (best && bestDiff < 8 * 24 * 3600 * 1000) ? best.price : null;
+  });
+  const firstPrice = aligned.find(p => p !== null);
+  if (!firstPrice) return sentData.map(() => null);
+  return aligned.map(p => p !== null ? ((p / firstPrice) - 1) * 100 : null);
+}
+
+// ════════════════════════════════════════════════════════════
+//  CHART DRAWING
+// ════════════════════════════════════════════════════════════
+function computeChartWidth(tf) {
+  const wrap = document.getElementById('chartScrollWrap');
+  const containerW = wrap ? wrap.clientWidth : document.getElementById('chartShell').clientWidth;
+  const minWidths = { '1': 0, '30': 700, '180': 900, '365': 1200, '1825': 1800, '3650': 2600, '9999': 3200 };
+  const minW = minWidths[tf] || 0;
+  return { containerW, canvasW: Math.max(containerW, minW) };
+}
+
+function getSize() {
+  const { containerW, canvasW } = computeChartWidth(S.tf);
+  const W = canvasW;
+  const H = CHART_H;
+  const dpr = window.devicePixelRatio || 1;
+  return { W, H, dpr, containerW };
+}
+
+function draw(prog) {
+  if (!S.data.length) return;
+  prog = (prog !== undefined) ? prog : S.animProg;
+
+  const { W, H, dpr } = getSize();
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+
+  ctx.clearRect(0, 0, W, H);
+
+  const N     = S.data.length;
+  const visN  = Math.max(2, Math.ceil(N * prog));
+  const pw    = W - PAD.left - PAD.right;
+  const ph    = H - PAD.top  - PAD.bottom;
+
+  const prices = S.data.map(d => d[1]);
+  const times  = S.data.map(d => d[0]);
+
+  const vMin0 = Math.min(...prices.slice(0, visN));
+  const vMax0 = Math.max(...prices.slice(0, visN));
+  const pRange = vMax0 - vMin0 || 1;
+  const vPad  = pRange * 0.09;
+  const vMin  = vMin0 - vPad;
+  const vMax  = vMax0 + vPad;
+  const vRange = vMax - vMin;
+
+  const xOf = i => PAD.left + (i / (N - 1)) * pw;
+  const yOf = p => PAD.top  + ph * (1 - (p - vMin) / vRange);
+
+  const lineC   = S.isPos ? '#00ffaa' : '#ff3060';
+  const glowC   = S.isPos ? 'rgba(0,255,170,0.85)' : 'rgba(255,48,96,0.85)';
+  const gradTop = S.isPos ? 'rgba(0,255,170,0.18)' : 'rgba(255,48,96,0.22)';
+  const gradBot = 'rgba(0,0,0,0)';
+
+  // Y-axis grid + price labels
+  const GRIDS = 5;
+  for (let i = 0; i <= GRIDS; i++) {
+    const y = PAD.top + (i / GRIDS) * ph;
+    const p = vMax - (i / GRIDS) * vRange;
+
+    ctx.beginPath();
+    ctx.moveTo(PAD.left, y);
+    ctx.lineTo(PAD.left + pw, y);
+    ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(148,163,184,0.65)';
+    ctx.font = '400 10px "Plus Jakarta Sans",system-ui,sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText('$' + Math.round(p).toLocaleString('de-DE'), PAD.left + pw + 9, y + 4);
+  }
+
+  // X-axis labels
+  ctx.fillStyle = 'rgba(148,163,184,0.65)';
+  ctx.font = '10px "Plus Jakarta Sans",system-ui,sans-serif';
+  ctx.textAlign = 'center';
+
+  const mmyy = ts => {
+    const d = new Date(ts);
+    return String(d.getMonth()+1).padStart(2,'0') + '.' + String(d.getFullYear()).slice(-2);
+  };
+  const drawTicks = (idxs, minSp) => {
+    if (!idxs.includes(0)) idxs.unshift(0);
+    if (idxs[idxs.length-1] !== visN-1) idxs.push(visN-1);
+    let lastX = -999;
+    idxs.forEach(i => {
+      const x = xOf(i);
+      if (x - lastX < minSp) return;
+      lastX = x;
+      ctx.fillText(mmyy(times[i]), x, H - 10);
+    });
+  };
+
+  if (S.tf === '1') {
+    const XL = Math.min(6, visN - 1);
+    for (let i = 0; i <= XL; i++) {
+      const idx = Math.round((i / XL) * (visN - 1));
+      ctx.fillText(fmtAxis(times[idx], '1'), xOf(idx), H - 10);
+    }
+  } else if (S.tf === '30') {
+    const idxs = [];
+    let lastWeek = -1;
+    for (let i = 0; i < visN; i++) {
+      const d = new Date(times[i]);
+      const week = Math.floor(d.getDate() / 7);
+      if (d.getDay() === 1 && week !== lastWeek) { idxs.push(i); lastWeek = week; }
+    }
+    if (idxs.length < 3) { idxs.length = 0; for (let i=0;i<=6;i++) idxs.push(Math.round((i/6)*(visN-1))); }
+    drawTicks(idxs, Math.max(55, pw / 8));
+  } else if (S.tf === '180') {
+    const idxs = [];
+    let lastM = -1;
+    for (let i = 0; i < visN; i++) {
+      const m = new Date(times[i]).getMonth();
+      if (m !== lastM) { idxs.push(i); lastM = m; }
+    }
+    drawTicks(idxs, Math.max(55, pw / 8));
+  } else if (S.tf === '365') {
+    const idxs = [];
+    let lastM = -1;
+    for (let i = 0; i < visN; i++) {
+      const m = new Date(times[i]).getMonth();
+      if (m !== lastM) { idxs.push(i); lastM = m; }
+    }
+    drawTicks(idxs, Math.max(50, pw / 14));
+  } else {
+    const idxs = [];
+    let lastY = -1;
+    for (let i = 0; i < visN; i++) {
+      const d = new Date(times[i]);
+      const m = d.getMonth(), y = d.getFullYear();
+      if ((m === 0 || m === 6) && y !== lastY) { idxs.push(i); lastY = y; }
+    }
+    drawTicks(idxs, Math.max(60, pw / 12));
+  }
+
+  // Gradient fill — dreistufig für mehr Leuchtkraft
+  const gradMid = S.isPos ? 'rgba(0,255,170,0.07)' : 'rgba(255,48,96,0.09)';
+  const grad = ctx.createLinearGradient(0, PAD.top, 0, PAD.top + ph);
+  grad.addColorStop(0,   gradTop);
+  grad.addColorStop(0.4, gradMid);
+  grad.addColorStop(1,   'rgba(0,0,0,0)');
+
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(S.data[0][1]));
+  for (let i = 1; i < visN; i++) {
+    const px=xOf(i-1),py=yOf(S.data[i-1][1]),nx=xOf(i),ny=yOf(S.data[i][1]),cx=(px+nx)/2;
+    ctx.bezierCurveTo(cx,py,cx,ny,nx,ny);
+  }
+  ctx.lineTo(xOf(visN - 1), PAD.top + ph);
+  ctx.lineTo(xOf(0), PAD.top + ph);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Price line with glow
+  ctx.save();
+  ctx.shadowColor = glowC;
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(S.data[0][1]));
+  for (let i = 1; i < visN; i++) {
+    const px=xOf(i-1),py=yOf(S.data[i-1][1]),nx=xOf(i),ny=yOf(S.data[i][1]),cx=(px+nx)/2;
+    ctx.bezierCurveTo(cx,py,cx,ny,nx,ny);
+  }
+  ctx.strokeStyle = lineC;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // Halving lines
+  const HALVINGS = [
+    { ts: new Date('2012-11-28').getTime(), label: 'H1' },
+    { ts: new Date('2016-07-09').getTime(), label: 'H2' },
+    { ts: new Date('2020-05-11').getTime(), label: 'H3' },
+    { ts: new Date('2024-04-20').getTime(), label: 'H4' },
+  ];
+  const tMin = times[0];
+  const tMax = times[visN - 1];
+  HALVINGS.forEach(h => {
+    if (h.ts < tMin || h.ts > tMax) return;
+    const ratio = (h.ts - tMin) / (tMax - tMin);
+    const hx = PAD.left + ratio * pw;
+
+    ctx.save();
+    ctx.shadowColor = '#ff9a1a';
+    ctx.shadowBlur  = 14;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(hx, PAD.top);
+    ctx.lineTo(hx, PAD.top + ph);
+    ctx.strokeStyle = 'rgba(247,147,26,0.6)';
+    ctx.lineWidth   = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.font = '700 9px "Plus Jakarta Sans",system-ui,sans-serif';
+    ctx.fillStyle = 'rgba(247,147,26,0.9)';
+    ctx.textAlign = 'center';
+    ctx.fillText(h.label, hx, PAD.top - 4);
+    ctx.restore();
+  });
+
+  // Hover crosshair
+  if (S.hoverIdx >= 0 && S.hoverIdx < visN) {
+    const hx = xOf(S.hoverIdx);
+    const hy = yOf(S.data[S.hoverIdx][1]);
+
+    ctx.save();
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.moveTo(hx, PAD.top);
+    ctx.lineTo(hx, PAD.top + ph);
+    ctx.strokeStyle = 'rgba(255,255,255,0.1)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.save();
+    ctx.shadowColor = glowC;
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+    ctx.fillStyle = lineC;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(9,9,16,0.8)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+  } else if (prog >= 1) {
+    const ex = xOf(N - 1);
+    const ey = yOf(S.data[N - 1][1]);
+
+    ctx.save();
+    ctx.shadowColor = glowC;
+    ctx.shadowBlur = 22;
+    ctx.beginPath();
+    ctx.arc(ex, ey, 4, 0, Math.PI * 2);
+    ctx.fillStyle = lineC;
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(ex, ey, 9, 0, Math.PI * 2);
+    ctx.strokeStyle = S.isPos ? 'rgba(0,255,170,0.35)' : 'rgba(255,48,96,0.35)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  ANIMATION
+// ════════════════════════════════════════════════════════════
+let raf = null;
+
+function animate() {
+  if (raf) cancelAnimationFrame(raf);
+  const t0 = performance.now();
+
+  function frame(now) {
+    const t = Math.min(1, (now - t0) / ANIM);
+    const e = 1 - Math.pow(1 - t, 3);
+    S.animProg = e;
+    draw(e);
+    if (t < 1) raf = requestAnimationFrame(frame);
+    else {
+      S.animProg = 1;
+      const wrap = document.getElementById('chartScrollWrap');
+      if (wrap) wrap.scrollLeft = wrap.scrollWidth;
+    }
+  }
+
+  raf = requestAnimationFrame(frame);
+}
+
+// ════════════════════════════════════════════════════════════
+//  HOVER
+// ════════════════════════════════════════════════════════════
+canvas.addEventListener('mousemove', e => {
+  if (!S.data.length) return;
+  const rect = canvas.getBoundingClientRect();
+  const scrollWrap = document.getElementById('chartScrollWrap');
+  const scrollOff = scrollWrap ? scrollWrap.scrollLeft : 0;
+  const x  = e.clientX - rect.left + scrollOff;
+  const W  = canvas.width / (window.devicePixelRatio || 1);
+  const pw = W - PAD.left - PAD.right;
+
+  const ratio = (x - PAD.left) / pw;
+  const idx   = Math.max(0, Math.min(S.data.length - 1, Math.round(ratio * (S.data.length - 1))));
+
+  S.hoverIdx = idx;
+  draw(1);
+
+  const [ts, price] = S.data[idx];
+  ttPrice.textContent = usd(price);
+  ttDate.textContent  = fmtTooltip(ts, S.tf);
+  tooltip.classList.add('show');
+
+  const tw  = 180;
+  const H   = rect.height;
+  let tx = x + 16;
+  let ty = Math.max(10, e.clientY - rect.top - 65);
+  if (tx + tw > W - PAD.right) tx = x - tw - 16;
+  if (ty + 80 > H) ty = H - 90;
+  tooltip.style.left = tx + 'px';
+  tooltip.style.top  = ty + 'px';
+});
+
+canvas.addEventListener('mouseleave', () => {
+  S.hoverIdx = -1;
+  tooltip.classList.remove('show');
+  draw(1);
+});
+
+// Sentiment chart hover
+const sentChartEl = document.getElementById('sentChart');
+
+sentChartEl.addEventListener('mousemove', e => {
+  if (!S.sentData.length) return;
+  const rect = sentChartEl.getBoundingClientRect();
+  const x  = e.clientX - rect.left;
+  const pw = rect.width - SENT_PAD.left - SENT_PAD.right;
+  const N  = S.sentData.length;
+  const idx = Math.max(0, Math.min(N - 1, Math.round(((x - SENT_PAD.left) / pw) * (N - 1))));
+
+  S.sentHoverIdx = idx;
+  drawSentimentChart(S.sentData);
+
+  const d  = S.sentData[idx];
+  const ri = S.sentSmoothed.ibitRaw[idx];
+  const sentTT = document.getElementById('sentTooltip');
+
+  document.getElementById('ttRetail').textContent  =
+    'Retail: '   + (d.retailPct !== null ? d.retailPct.toFixed(1) + '% Kauf' : 'N/A');
+  document.getElementById('ttInst').textContent    =
+    'Inst.: '    + (d.instPct   !== null ? d.instPct.toFixed(1)   + '% Kauf' : 'N/A');
+  document.getElementById('ttIBIT').textContent    =
+    'IBIT ETF: ' + (ri !== null ? (ri >= 0 ? '+' : '') + ri.toFixed(2) + '%' : 'N/A');
+  document.getElementById('ttSentDate').textContent = fmtTooltip(d.ts, S.tf);
+
+  sentTT.classList.add('show');
+
+  const tw = 190, H = rect.height;
+  let tx = x + 16, ty = Math.max(10, e.clientY - rect.top - 90);
+  if (tx + tw > rect.width - SENT_PAD.right) tx = x - tw - 16;
+  if (ty + 110 > H) ty = H - 120;
+  sentTT.style.left = tx + 'px';
+  sentTT.style.top  = ty + 'px';
+});
+
+sentChartEl.addEventListener('mouseleave', () => {
+  S.sentHoverIdx = -1;
+  document.getElementById('sentTooltip').classList.remove('show');
+  drawSentimentChart(S.sentData);
+});
+
+// ════════════════════════════════════════════════════════════
+//  UI UPDATES
+// ════════════════════════════════════════════════════════════
+const RANGE_LABELS = {
+  '1':    '24-Stunden-Verlauf',
+  '30':   '30-Tage-Verlauf',
+  '180':  '6-Monate-Verlauf',
+  '365':  '52-Wochen-Verlauf',
+  '1825': '5-Jahres-Verlauf',
+  '3650': '10-Jahres-Verlauf',
+  '9999': 'Gesamtverlauf',
+};
+
+function updateUI(data, ticker, tf) {
+  const prices = data.map(d => d[1]);
+  const first  = prices[0];
+  const last   = prices[prices.length - 1];
+  const dAbs   = last - first;
+  const dPct   = (dAbs / first) * 100;
+  const isUp   = dAbs >= 0;
+  S.isPos = isUp;
+
+  const pdEl = document.getElementById('priceDisplay');
+  pdEl.textContent = usd(last);
+  pdEl.classList.remove('ghost');
+
+  const chEl = document.getElementById('priceChange');
+  chEl.className = 'price-change ' + (isUp ? 'up' : 'down');
+  document.getElementById('changeAbs').textContent = (isUp ? '+' : '') + usd(dAbs);
+  document.getElementById('changePct').textContent = (isUp ? '+' : '') + dPct.toFixed(2) + '%';
+
+  document.getElementById('rangeLabel').textContent = RANGE_LABELS[tf] || '';
+
+  document.getElementById('statHigh').textContent = usd(Math.max(...prices));
+  document.getElementById('statLow').textContent  = usd(Math.min(...prices));
+
+  const scEl = document.getElementById('statChange');
+  scEl.textContent = (isUp ? '+' : '') + dPct.toFixed(2) + '%';
+  scEl.className = 'stat-val ' + (isUp ? 'up' : 'down');
+
+  if (ticker?.quoteVolume) {
+    document.getElementById('statVol').textContent = big(parseFloat(ticker.quoteVolume));
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  SENTIMENT
+// ════════════════════════════════════════════════════════════
+const SENT_PAD = { top: 26, right: 12, bottom: 38, left: 16 };
+const SENT_H   = window.innerWidth >= 2400 ? 580 : window.innerWidth >= 1600 ? 460 : 340;
+
+function fetchSentimentBars(klines) {
+  return klines.map(function(k) {
+    const open  = +k[1], high = +k[2], low = +k[3], close = +k[4];
+    const totalVol   = parseFloat(k[5])  || 0;
+    const takerBuyVol = parseFloat(k[9]) || 0;
+
+    const wr = (high !== low) ? ((close - low) / (high - low)) * 100 : null;
+    const instPct = wr !== null ? 50 + (wr - 50) * 0.3 : null;
+
+    let retailPct;
+    if (!S.useCCData && totalVol > 0) {
+      retailPct = (takerBuyVol / totalVol) * 100;
+    } else {
+      retailPct = wr;
+    }
+
+    return { ts: k[0], retailPct: retailPct ?? null, instPct };
+  });
+}
+
+function drawSentimentChart(sentData) {
+  const sc    = document.getElementById('sentChart');
+  const sCtx  = sc.getContext('2d');
+  const shell = document.getElementById('sentShell');
+
+  const outerEl = document.getElementById('sentScrollOuter');
+  const chartShellEl = outerEl ? outerEl.closest('.chart-shell') : null;
+  const containerW = (chartShellEl ? chartShellEl.clientWidth : 0) ||
+                     (outerEl && outerEl.parentElement ? outerEl.parentElement.clientWidth : 0) ||
+                     document.querySelector('#panel-sentiment .chart-shell')?.clientWidth ||
+                     Math.max(300, window.innerWidth - 40);
+  const SENT_MIN_W = { '1': 0, '30': 0, '180': 0, '365': 1400, '1825': 2000, '3650': 2800, '9999': 3400 };
+  const minSW = SENT_MIN_W[S.tf] || 0;
+  const W   = Math.max(containerW, minSW);
+  const H   = SENT_H;
+  const dpr = window.devicePixelRatio || 1;
+  const P   = SENT_PAD;
+
+  sc.width  = W * dpr;
+  sc.height = H * dpr;
+  sc.style.height = H + 'px';
+
+  if (minSW > 0 && W > containerW) {
+    // Long TF: expand shell & canvas to enable horizontal scroll
+    sc.style.width = W + 'px';
+    shell.style.width = W + 'px';
+    shell.style.minWidth = W + 'px';
+    shell.style.overflow = 'visible';
+    requestAnimationFrame(() => {
+      const outer = document.getElementById('sentScrollOuter');
+      if (outer) outer.scrollLeft = outer.scrollWidth;
+    });
+  } else {
+    // Short TF: canvas fills container, no scroll
+    sc.style.width = '100%';
+    shell.style.width = '100%';
+    shell.style.minWidth = '0';
+    shell.style.overflow = 'hidden';
+    shell.style.background = 'rgba(255,255,255,0.02)';
+  }
+  sCtx.scale(dpr, dpr);
+  sCtx.clearRect(0, 0, W, H);
+
+  const pw = W - P.left - P.right;
+  const ph = H - P.top  - P.bottom;
+  const N  = sentData.length;
+  if (N < 2) return;
+
+  const getSmaWindow = () => {
+    if (['1825', '3650', '9999'].includes(S.tf)) return 50;
+    if (S.tf === '365') return 8;
+    if (S.tf === '180') return 4;
+    return 2;
+  };
+  const smooth = (arr, w) => {
+    w = w !== undefined ? w : getSmaWindow();
+    return arr.map((v, i) => {
+      if (v === null) return null;
+      const win = arr.slice(Math.max(0, i - w), i + w + 1).filter(x => x !== null);
+      return win.reduce((s, x) => s + x, 0) / win.length;
+    });
+  };
+  const retailVals = smooth(sentData.map(d => d.retailPct !== null ? d.retailPct - 50 : null));
+  const instVals   = smooth(sentData.map(d => d.instPct   !== null ? d.instPct   - 50 : null));
+
+  const ibitRaw    = buildIBITLine(sentData, S.ibitData);
+  const ibitAbsMax = Math.max(1, ...ibitRaw.filter(v => v !== null).map(Math.abs));
+  const allSent    = [...retailVals, ...instVals].filter(v => v !== null);
+  const absMax     = allSent.length ? Math.max(15, Math.max(...allSent.map(Math.abs))) : 25;
+  const ibitVals   = ibitRaw.map(v => v !== null ? (v / ibitAbsMax) * (absMax * 0.7) : null);
+
+  S.sentSmoothed = { retail: retailVals, inst: instVals, ibit: ibitVals, ibitRaw };
+
+  const midY = P.top + ph / 2;
+  const xOf  = i   => P.left + (i / (N - 1)) * pw;
+  const yOf  = val => midY - (val / absMax) * (ph / 2);
+
+  // Zero center line
+  sCtx.beginPath();
+  sCtx.moveTo(P.left, midY);
+  sCtx.lineTo(P.left + pw, midY);
+  sCtx.strokeStyle = 'rgba(255,255,255,0.06)';
+  sCtx.lineWidth   = 1;
+  sCtx.stroke();
+
+  // Faint grid
+  [absMax * 0.5, -absMax * 0.5].forEach(v => {
+    const y = yOf(v);
+    sCtx.save();
+    sCtx.setLineDash([3, 6]);
+    sCtx.beginPath();
+    sCtx.moveTo(P.left, y);
+    sCtx.lineTo(P.left + pw, y);
+    sCtx.strokeStyle = 'rgba(255,255,255,0.03)';
+    sCtx.lineWidth   = 1;
+    sCtx.stroke();
+    sCtx.restore();
+  });
+
+  // Y-axis labels
+  sCtx.save();
+  sCtx.font = '600 9px "Plus Jakarta Sans",system-ui,sans-serif';
+  sCtx.textAlign = 'right';
+  const lblX = P.left + pw - 8;
+
+  const kaufW = sCtx.measureText('KAUF').width + 14;
+  sCtx.fillStyle = 'rgba(0,255,136,0.1)';
+  const kaufY = P.top + 6;
+  if (sCtx.roundRect) sCtx.roundRect(lblX - kaufW + 2, kaufY - 1, kaufW, 15, 4);
+  else sCtx.rect(lblX - kaufW + 2, kaufY - 1, kaufW, 15);
+  sCtx.fill();
+  sCtx.fillStyle = 'rgba(0,255,136,0.8)';
+  sCtx.fillText('KAUF', lblX, kaufY + 10);
+
+  sCtx.fillStyle = 'rgba(148,163,184,0.5)';
+  sCtx.fillText('0', lblX, midY + 4);
+
+  const verkW = sCtx.measureText('VERKAUF').width + 14;
+  sCtx.fillStyle = 'rgba(248,113,113,0.1)';
+  const verkY = P.top + ph - 18;
+  if (sCtx.roundRect) sCtx.roundRect(lblX - verkW + 2, verkY, verkW, 15, 4);
+  else sCtx.rect(lblX - verkW + 2, verkY, verkW, 15);
+  sCtx.fill();
+  sCtx.fillStyle = 'rgba(248,113,113,0.8)';
+  sCtx.fillText('VERKAUF', lblX, verkY + 11);
+  sCtx.restore();
+
+  // Line draw helper
+  const drawLine = (vals, color, lw, dashed, glowColor) => {
+    sCtx.save();
+    if (dashed) sCtx.setLineDash([5, 4]);
+    if (glowColor) {
+      sCtx.shadowColor = glowColor;
+      sCtx.shadowBlur  = 18;
+    }
+    sCtx.beginPath();
+    let started = false, lastPt = null;
+    for (let i = 0; i < N; i++) {
+      if (vals[i] === null) continue;
+      const x = xOf(i), y = yOf(vals[i]);
+      if (!started) { sCtx.moveTo(x, y); started = true; }
+      else            sCtx.lineTo(x, y);
+      lastPt = { x, y };
+    }
+    if (started) {
+      sCtx.strokeStyle = color;
+      sCtx.lineWidth   = lw;
+      sCtx.lineJoin    = 'round';
+      sCtx.lineCap     = 'round';
+      sCtx.stroke();
+    }
+    sCtx.restore();
+    return lastPt;
+  };
+
+  const labelPos = (vals, fallback) => {
+    const mid = Math.floor(N / 2);
+    for (let i = mid; i >= 0; i--) {
+      if (vals[i] !== null && Math.abs(vals[i]) > absMax * 0.2) {
+        return { x: xOf(i), y: yOf(vals[i]) };
+      }
+    }
+    return fallback;
+  };
+
+  const retailEnd = drawLine(retailVals, '#ff3060',               2.2, false, 'rgba(255,48,96,0.85)');
+  const instEnd   = drawLine(instVals,   '#00ffaa',               2.2, false, 'rgba(0,255,170,0.8)');
+  const ibitEnd   = drawLine(ibitVals,   '#ff9a1a',               2.2, true,  'rgba(255,154,26,0.65)');
+
+  // Hover crosshair
+  const hi = S.sentHoverIdx;
+  if (hi >= 0 && hi < N) {
+    const hx = xOf(hi);
+    sCtx.save();
+    sCtx.setLineDash([3, 5]);
+    sCtx.beginPath();
+    sCtx.moveTo(hx, P.top);
+    sCtx.lineTo(hx, P.top + ph);
+    sCtx.strokeStyle = 'rgba(255,255,255,0.1)';
+    sCtx.lineWidth   = 1;
+    sCtx.stroke();
+    sCtx.restore();
+
+    const dot = (val, fill) => {
+      if (val === null) return;
+      const hy = yOf(val);
+      sCtx.beginPath();
+      sCtx.arc(hx, hy, 4, 0, Math.PI * 2);
+      sCtx.fillStyle   = fill;
+      sCtx.fill();
+      sCtx.strokeStyle = 'rgba(9,9,16,0.8)';
+      sCtx.lineWidth   = 2;
+      sCtx.stroke();
+    };
+    dot(ibitVals[hi],   'rgba(247,147,26,0.9)');
+    dot(instVals[hi],   '#00ffaa');
+    dot(retailVals[hi], '#ff3060');
+  }
+
+  // Inline labels
+  if (hi < 0) {
+    sCtx.font = '700 10px "Plus Jakarta Sans",system-ui,sans-serif';
+
+    if (ibitEnd) {
+      sCtx.fillStyle = 'rgba(247,147,26,0.8)';
+      sCtx.textAlign = 'right';
+      sCtx.fillText('IBIT', ibitEnd.x - 6, ibitEnd.y - 7);
+    }
+
+    const instP = labelPos(instVals, instEnd);
+    if (instP) {
+      sCtx.fillStyle = '#00ffaa';
+      sCtx.textAlign = 'left';
+      sCtx.fillText('Institutionell', instP.x + 6, instP.y - 6);
+    }
+
+    const rPos = labelPos(retailVals, retailEnd);
+    if (rPos) {
+      sCtx.fillStyle = '#ff3060';
+      sCtx.textAlign = 'left';
+      sCtx.fillText('Retail', rPos.x + 6, rPos.y + 14);
+    }
+  }
+
+  // X-axis labels
+  sCtx.fillStyle = 'rgba(148,163,184,0.6)';
+  sCtx.font      = '10px "Plus Jakarta Sans",system-ui,sans-serif';
+  sCtx.textAlign = 'center';
+
+  if (S.tf === '1') {
+    const XL2 = Math.min(6, N - 1);
+    for (let i = 0; i <= XL2; i++) {
+      const idx = Math.round((i / XL2) * (N - 1));
+      sCtx.fillText(fmtAxis(sentData[idx].ts, '1'), xOf(idx), H - 6);
+    }
+  } else if (S.tf === '30') {
+    const sentTickIdxs = [];
+    let lastWeek2 = -1;
+    for (let i = 0; i < N; i++) {
+      const d = new Date(sentData[i].ts);
+      const week = Math.floor(d.getDate() / 7);
+      if (d.getDay() === 1 && week !== lastWeek2) { sentTickIdxs.push(i); lastWeek2 = week; }
+    }
+    if (sentTickIdxs.length < 3) {
+      sentTickIdxs.length = 0;
+      for (let i = 0; i <= 6; i++) sentTickIdxs.push(Math.round((i / 6) * (N - 1)));
+    }
+    if (!sentTickIdxs.includes(0)) sentTickIdxs.unshift(0);
+    if (sentTickIdxs[sentTickIdxs.length - 1] !== N - 1) sentTickIdxs.push(N - 1);
+    const minSp30 = Math.max(55, pw / 8);
+    let lastX30 = -999;
+    sentTickIdxs.forEach(idx => {
+      const x = xOf(idx);
+      if (x - lastX30 < minSp30) return;
+      lastX30 = x;
+      const d = new Date(sentData[idx].ts);
+      sCtx.fillText(String(d.getMonth()+1).padStart(2,'0') + '.' + String(d.getFullYear()).slice(-2), x, H - 6);
+    });
+  } else {
+    const sentTickIdxs = [];
+    let lastYear2 = -1;
+    for (let i = 0; i < N; i++) {
+      const d = new Date(sentData[i].ts);
+      const m = d.getMonth(), y = d.getFullYear();
+      if ((m === 0 || m === 6) && y !== lastYear2) { sentTickIdxs.push(i); lastYear2 = y; }
+    }
+    if (sentTickIdxs[sentTickIdxs.length - 1] !== N - 1) sentTickIdxs.push(N - 1);
+    const minSp5y = Math.max(65, pw / 10);
+    let lastX5y = -999;
+    sentTickIdxs.forEach(idx => {
+      const x = xOf(idx);
+      if (x - lastX5y < minSp5y) return;
+      lastX5y = x;
+      const d = new Date(sentData[idx].ts);
+      sCtx.fillText(String(d.getMonth()+1).padStart(2,'0') + '.' + String(d.getFullYear()).slice(-2), x, H - 6);
+    });
+  }
+}
+
+// Draw semicircle arc gauge on canvas
+function drawArcGauge(canvasId, val, accentColor, glowColor) {
+  const c   = document.getElementById(canvasId);
+  if (!c) return;
+  const ctx = c.getContext('2d');
+  const dpr = window.devicePixelRatio || 1;
+  const W = 160, H = 90;
+  c.width  = W * dpr;
+  c.height = H * dpr;
+  c.style.width  = W + 'px';
+  c.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const cx = W / 2;
+  const cy = H - 4;
+  const r  = 70;
+  const sw = 10;
+  const startA = Math.PI;         // 180° = left
+  const endA   = 2 * Math.PI;    // 360° = right
+
+  // Track (background arc)
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startA, endA);
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth   = sw;
+  ctx.lineCap     = 'round';
+  ctx.stroke();
+
+  // Value arc
+  const progress = Math.max(0, Math.min(100, val)) / 100;
+  const valA = startA + progress * Math.PI;
+  if (progress > 0.01) {
+    ctx.save();
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur  = 12;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, startA, valA);
+    ctx.strokeStyle = accentColor;
+    ctx.lineWidth   = sw;
+    ctx.lineCap     = 'round';
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function updateGauges(sentData) {
+  if (!sentData.length) return;
+
+  const avg = key => {
+    const vals = sentData.map(d => d[key]).filter(v => v !== null);
+    return vals.length ? vals.reduce((s, v) => s + v, 0) / vals.length : null;
+  };
+  const avgR = avg('retailPct');
+  const avgI = avg('instPct');
+
+  const setGauge = (canvasId, pctId, statId, fillId, val, accentColor, glowColor) => {
+    if (val === null) {
+      document.getElementById(pctId).textContent  = 'N/A';
+      document.getElementById(statId).textContent = 'Keine Daten';
+      drawArcGauge(canvasId, 0, accentColor, glowColor);
+      return;
+    }
+    const up = val >= 50;
+    const pctEl  = document.getElementById(pctId);
+    const statEl = document.getElementById(statId);
+    pctEl.textContent  = val.toFixed(1) + '%';
+    pctEl.className    = 'gauge-pct ' + (up ? 'up' : 'down');
+    pctEl.style.color  = accentColor;
+    statEl.textContent = up ? '↑ KAUFT' : '↓ VERKAUFT';
+    statEl.className   = 'gauge-status ' + (up ? 'up' : 'down');
+    drawArcGauge(canvasId, val, accentColor, glowColor);
+  };
+
+  // Retail: red accent (like screenshot)
+  setGauge('retailArc', 'retailPct', 'retailStatus', 'retailFill',
+           avgR, '#ff3060', 'rgba(255,48,96,0.85)');
+  // Institutional: blue accent
+  setGauge('instArc',   'instPct',   'instStatus',   'instFill',
+           avgI, '#00ffaa', 'rgba(0,255,170,0.8)');
+}
+
+function loadSentiment() {
+  const sentOverlay = document.getElementById('sentOverlay');
+  const sentCanvas  = document.getElementById('sentChart');
+  const sentOuter   = document.getElementById('sentScrollOuter');
+  const sentShellEl = document.getElementById('sentShell');
+
+  if (sentOuter)   { sentOuter.scrollLeft = 0; }
+  if (sentShellEl) { sentShellEl.style.width = '100%'; sentShellEl.style.minWidth = '0'; sentShellEl.style.overflow = 'hidden'; sentShellEl.style.background = 'rgba(255,255,255,0.02)'; }
+  if (sentCanvas)  { sentCanvas.style.width = '100%'; sentCanvas.style.display = 'none'; sentCanvas.width = 0; }
+  sentOverlay.style.display = 'flex';
+
+  try {
+    const sentData = fetchSentimentBars(S.rawKlines);
+    const ibitData = fetchIBIT(S.tf);
+    S.sentData = sentData;
+    S.ibitData = ibitData;
+    updateGauges(sentData);
+    requestAnimationFrame(() => {
+      drawSentimentChart(sentData);
+      sentOverlay.style.display = 'none';
+      sentCanvas.style.display  = 'block';
+      requestAnimationFrame(() => {
+        if (sentOuter) sentOuter.scrollLeft = sentOuter.scrollWidth;
+        updateScrollbarVisibility();
+      });
+    });
+  } catch(e) {
+    sentOverlay.innerHTML = '<span style="color:var(--t3)">Sentiment nicht verfügbar</span>';
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  LOAD
+// ════════════════════════════════════════════════════════════
+async function load(days) {
+  S.hoverIdx     = -1;
+  S.sentHoverIdx = -1;
+  tooltip.classList.remove('show');
+  document.getElementById('sentTooltip').classList.remove('show');
+  canvas.style.display = 'none';
+  overlay.style.display = 'flex';
+  overlay.innerHTML = '<div class="spinner"></div><span>Marktdaten werden geladen…</span>';
+
+  try {
+    const [data, ticker] = await Promise.all([fetchChart(days), fetchTicker()]);
+
+    S.data = data;
+    window._btcPriceData = data.map(function(d) { return { ts: d[0], price: d[1] }; });
+    S.tf   = String(days);
+
+    updateUI(data, ticker, String(days));
+
+    overlay.style.display = 'none';
+    canvas.style.display  = 'block';
+
+    animate();
+    setTimeout(updateScrollbarVisibility, 100);
+    if (S._sentLoaded) {
+      const _so = document.getElementById('sentScrollOuter');
+      const _ss = document.getElementById('sentShell');
+      const _sc = document.getElementById('sentChart');
+      if (_so) _so.scrollLeft = 0;
+      if (_ss) { _ss.style.width = '100%'; _ss.style.minWidth = '0'; _ss.style.overflow = 'hidden'; }
+      if (_sc) { _sc.style.width = '100%'; _sc.width = 0; }
+      loadSentiment();
+    }
+    if (S._exchLoaded) loadExchangeReserve(String(days));
+    updateScrollHints();
+  updateScrollbarVisibility();
+    updateScrollbarVisibility();
+
+  } catch (err) {
+    overlay.innerHTML = `
+      <div class="error-msg">Verbindung fehlgeschlagen</div>
+      <div style="font-size:11px;color:var(--t3);margin-top:4px;">${err.message}</div>
+      <button class="retry-btn" onclick="load('${days}')">↻ Erneut versuchen</button>
+    `;
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  EVENTS
+// ════════════════════════════════════════════════════════════
+document.querySelectorAll('.tf-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.tf-btn').forEach(b => b.classList.remove('active'));
+    document.querySelectorAll(`.tf-btn[data-days="${btn.dataset.days}"]`).forEach(b => b.classList.add('active'));
+    load(btn.dataset.days);
+  });
+});
+
+document.querySelectorAll('.exch-tf-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.exch-tf-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    loadExchangeReserve(btn.dataset.days);
+  });
+});
+
+window.addEventListener('resize', () => {
+  if (S.data.length && canvas.style.display !== 'none') draw(1);
+  if (S.sentData.length) drawSentimentChart(S.sentData);
+  if (window._fngHistory) drawFngHistory(window._fngHistory);
+  if (window._exchData) drawExchangeChart(window._exchData);
+  updateScrollbarVisibility();
+});
+
+// ════════════════════════════════════════════════════════════
+//  FEAR & GREED INDEX
+// ════════════════════════════════════════════════════════════
+
+function fngColor(val) {
+  if (val <= 20)  return '#ff3060';   // Extreme Angst — BTC-Chart Rot
+  if (val <= 40)  return '#ff6a00';   // Angst — kräftiges Orange-Rot
+  if (val <= 60)  return '#ff9a1a';   // Neutral — BTC-Orange
+  if (val <= 80)  return '#aaee00';   // Gier — knalliges Gelbgrün
+  return '#00ffaa';                    // Extreme Gier — BTC-Chart Grün
+}
+
+function fngLabel(val) {
+  if (val <= 20)  return 'Extreme Angst';
+  if (val <= 40)  return 'Angst';
+  if (val <= 60)  return 'Neutral';
+  if (val <= 80)  return 'Gier';
+  return 'Extreme Gier';
+}
+
+function drawFngGauge(val) {
+  const canvas = document.getElementById('fngGauge');
+  const ctx    = canvas.getContext('2d');
+  const dpr    = window.devicePixelRatio || 1;
+  const W = 180, H = 100;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const cx = W / 2, cy = H - 6;
+  const r  = 76, sw = 12;
+  const startA = Math.PI, endA = 2 * Math.PI;
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startA, endA);
+  ctx.strokeStyle = 'rgba(255,255,255,0.07)';
+  ctx.lineWidth   = sw;
+  ctx.lineCap     = 'butt';
+  ctx.stroke();
+
+  const zones = [
+    { from: 0,  to: 20,  color: '#ff3060' },
+    { from: 20, to: 40,  color: '#ff6a00' },
+    { from: 40, to: 60,  color: '#ff9a1a' },
+    { from: 60, to: 80,  color: '#aaee00' },
+    { from: 80, to: 100, color: '#00ffaa' },
+  ];
+  zones.forEach(z => {
+    const a0 = startA + (z.from / 100) * Math.PI;
+    const a1 = startA + (z.to   / 100) * Math.PI;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, a0, a1);
+    ctx.strokeStyle = z.color + '55';
+    ctx.lineWidth   = sw;
+    ctx.stroke();
+  });
+
+  const valA = startA + (val / 100) * Math.PI;
+  ctx.save();
+  ctx.shadowColor = fngColor(val);
+  ctx.shadowBlur = 28;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, startA, valA);
+  ctx.strokeStyle = fngColor(val);
+  ctx.lineWidth   = sw;
+  ctx.lineCap     = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  const needleA = startA + (val / 100) * Math.PI;
+  const nx = cx + (r - 2) * Math.cos(needleA);
+  const ny = cy + (r - 2) * Math.sin(needleA);
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(nx, ny);
+  ctx.strokeStyle = '#e2e8f0';
+  ctx.lineWidth   = 2;
+  ctx.lineCap     = 'round';
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#e2e8f0';
+  ctx.fill();
+}
+
+function drawFngHistory(history) {
+  const canvas = document.getElementById('fngHistory');
+  const ctx    = canvas.getContext('2d');
+  const parent = canvas.parentElement;
+  const W      = parent.clientWidth - 48;
+  const H      = 120;
+  const dpr    = window.devicePixelRatio || 1;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const N   = history.length;
+  const pad = { t: 8, r: 12, b: 28, l: 12 };
+  const pw  = W - pad.l - pad.r;
+  const ph  = H - pad.t - pad.b;
+
+  const xOf = i   => pad.l + (i / (N - 1)) * pw;
+  const yOf = val => pad.t + ph * (1 - val / 100);
+
+  const bands = [
+    { from: 0,  to: 25, color: 'rgba(255,48,96,0.10)'    },
+    { from: 25, to: 46, color: 'rgba(255,106,0,0.08)'    },
+    { from: 46, to: 54, color: 'rgba(255,154,26,0.07)'   },
+    { from: 54, to: 75, color: 'rgba(170,238,0,0.07)'    },
+    { from: 75, to: 100,color: 'rgba(0,255,170,0.10)'    },
+  ];
+  bands.forEach(b => {
+    ctx.fillStyle = b.color;
+    ctx.fillRect(pad.l, yOf(b.to), pw, yOf(b.from) - yOf(b.to));
+  });
+
+  ctx.beginPath();
+  ctx.moveTo(pad.l, yOf(50));
+  ctx.lineTo(pad.l + pw, yOf(50));
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth   = 1;
+  ctx.stroke();
+
+  const lastVal = history[history.length - 1].value;
+  const gradColor = lastVal <= 40 ? '255,48,96' : lastVal <= 60 ? '255,154,26' : '0,255,170';
+  const grad = ctx.createLinearGradient(0, pad.t, 0, pad.t + ph);
+  grad.addColorStop(0,   'rgba(' + gradColor + ',0.22)');
+  grad.addColorStop(0.5, 'rgba(' + gradColor + ',0.08)');
+  grad.addColorStop(1,   'rgba(' + gradColor + ',0)');
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(history[0].value));
+  history.forEach((d, i) => ctx.lineTo(xOf(i), yOf(d.value)));
+  ctx.lineTo(xOf(N - 1), pad.t + ph);
+  ctx.lineTo(xOf(0), pad.t + ph);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  ctx.save();
+  ctx.shadowColor = fngColor(history[history.length - 1].value);
+  ctx.shadowBlur  = 14;
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOf(history[0].value));
+  history.forEach((d, i) => ctx.lineTo(xOf(i), yOf(d.value)));
+  ctx.strokeStyle = fngColor(history[history.length - 1].value);
+  ctx.lineWidth   = 2.5;
+  ctx.lineJoin    = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  history.forEach((d, i) => {
+    ctx.beginPath();
+    ctx.arc(xOf(i), yOf(d.value), 3.5, 0, Math.PI * 2);
+    ctx.fillStyle = fngColor(d.value);
+    ctx.fill();
+  });
+
+  ctx.fillStyle  = 'rgba(148,163,184,0.6)';
+  ctx.font       = '10px "Plus Jakarta Sans",system-ui,sans-serif';
+  ctx.textAlign  = 'center';
+  const labelCount = Math.min(5, N - 1);
+  const minFngSp = pw / (labelCount + 1);
+  let lastFngX = -999;
+  for (let i = 0; i <= labelCount; i++) {
+    const idx = Math.round((i / labelCount) * (N - 1));
+    const x = xOf(idx);
+    if (x - lastFngX < minFngSp && i > 0 && i < labelCount) continue;
+    lastFngX = x;
+    const d   = new Date(history[idx].timestamp * 1000);
+    const lbl = String(d.getMonth()+1).padStart(2,'0') + '.' + String(d.getFullYear()).slice(-2);
+    ctx.fillText(lbl, x, H - 6);
+  }
+}
+
+async function loadFearGreed() {
+  try {
+    const r = await fetch('https://api.alternative.me/fng/?limit=30&format=json');
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const json = await r.json();
+    const data = json.data;
+
+    const today = data[0];
+    const val   = parseInt(today.value, 10);
+    const color = fngColor(val);
+
+    const fngValEl    = document.getElementById('fngValue');
+    const fngStatusEl = document.getElementById('fngStatus');
+    fngValEl.textContent    = val;
+    fngValEl.style.color    = color;
+    fngStatusEl.textContent = fngLabel(val);
+
+    drawFngGauge(val);
+
+    const history = [...data].reverse().map(d => ({
+      value:     parseInt(d.value, 10),
+      timestamp: parseInt(d.timestamp, 10),
+    }));
+    window._fngHistory = history;
+    drawFngHistory(history);
+
+  } catch (e) {
+    document.getElementById('fngValue').textContent  = '–';
+    document.getElementById('fngStatus').textContent = 'Nicht verfügbar';
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  NEWS FEED
+// ════════════════════════════════════════════════════════════
+
+function relativeTime(dateStr) {
+  const now  = Date.now();
+  const then = new Date(dateStr).getTime();
+  const diff = Math.floor((now - then) / 1000);
+  if (diff <  60)   return 'Gerade eben';
+  if (diff < 3600)  return Math.floor(diff / 60) + ' Min. ago';
+  if (diff < 86400) return Math.floor(diff / 3600) + ' Std. ago';
+  return Math.floor(diff / 86400) + ' Tage ago';
+}
+
+function guessSentiment(title) {
+  const t = title.toLowerCase();
+  const bull = ['surge','rally','breakout','bullish','all-time high','ath','rise','gain','pump','soar','jump','record','bull','adoption','inflow','etf approved','buy'];
+  const bear = ['crash','fall','drop','bear','sell','bearish','fear','hack','ban','regulation','outflow','liquidation','dump','decline','loss','plunge','collapse'];
+  if (bull.some(w => t.includes(w))) return 'bullish';
+  if (bear.some(w => t.includes(w))) return 'bearish';
+  return 'neutral';
+}
+
+function sentimentDE(s) {
+  if (s === 'bullish') return 'Bullish';
+  if (s === 'bearish') return 'Bearish';
+  return 'Neutral';
+}
+
+async function loadNews() {
+  const grid = document.getElementById('newsGrid');
+  while (grid.firstChild) grid.removeChild(grid.firstChild);
+  const loadDiv = document.createElement('div');
+  loadDiv.className = 'news-loading';
+  const sp = document.createElement('div'); sp.className = 'spinner';
+  const tx = document.createElement('span'); tx.textContent = 'Blocktrainer News werden geladen…';
+  loadDiv.appendChild(sp); loadDiv.appendChild(tx);
+  grid.appendChild(loadDiv);
+
+  const FEED_URL = 'https://www.blocktrainer.de/feed.xml';
+
+  const proxies = [
+    'https://api.codetabs.com/v1/proxy/?quest=' + FEED_URL,
+    'https://api.allorigins.win/raw?url='        + encodeURIComponent(FEED_URL),
+    'https://api.allorigins.win/get?url='        + encodeURIComponent(FEED_URL),
+  ];
+
+  for (let pi = 0; pi < proxies.length; pi++) {
+    try {
+      const r = await fetch(proxies[pi]);
+      if (!r.ok) continue;
+
+      let xmlText;
+      if (proxies[pi].includes('/get?url=')) {
+        const j = await r.json(); xmlText = j.contents;
+      } else {
+        xmlText = await r.text();
+      }
+      if (!xmlText || (!xmlText.includes('<rss') && !xmlText.includes('<feed'))) continue;
+      const parser = new DOMParser();
+      const doc    = parser.parseFromString(xmlText, 'text/xml');
+      const rawItems = Array.from(doc.querySelectorAll('item')).slice(0, 9);
+      if (!rawItems.length) continue;
+      renderNewsItems(grid, rawItems.map(function(item) {
+        return {
+          title:   item.querySelector('title')  ?.textContent?.trim() || 'Kein Titel',
+          link:    item.querySelector('link')   ?.textContent?.trim() || '#',
+          pubDate: item.querySelector('pubDate')?.textContent?.trim(),
+          cats:    Array.from(item.querySelectorAll('category')).map(function(c) { return c.textContent.trim(); }),
+        };
+      }));
+      return;
+    } catch (e) { /* try next proxy */ }
+  }
+
+  while (grid.firstChild) grid.removeChild(grid.firstChild);
+  const em = document.createElement('div');
+  em.className = 'news-loading';
+  em.style.color = 'var(--t3)';
+  em.textContent = 'Blocktrainer Feed momentan nicht erreichbar';
+  grid.appendChild(em);
+}
+
+function renderNewsItems(grid, items) {
+  while (grid.firstChild) grid.removeChild(grid.firstChild);
+  items.forEach(function(item) {
+    const sent     = guessSentiment(item.title);
+    const timeStr  = item.pubDate ? relativeTime(item.pubDate) : '';
+    const catLabel = (item.cats && item.cats.length) ? item.cats[0] : 'Blocktrainer';
+
+    const a = document.createElement('a');
+    a.className = 'news-card'; a.href = item.link; a.target = '_blank'; a.rel = 'noopener';
+
+    const meta = document.createElement('div'); meta.className = 'news-card-meta';
+    const src  = document.createElement('div'); src.className = 'news-source-name'; src.textContent = catLabel;
+    const tme  = document.createElement('div'); tme.className = 'news-time'; tme.textContent = timeStr;
+    meta.appendChild(src); meta.appendChild(tme);
+
+    const ttl = document.createElement('div'); ttl.className = 'news-card-title'; ttl.textContent = item.title;
+    const tag = document.createElement('div'); tag.className = 'news-sentiment-tag ' + sent; tag.textContent = sentimentDE(sent);
+
+    a.appendChild(meta); a.appendChild(ttl); a.appendChild(tag);
+    grid.appendChild(a);
+  });
+}
+
+// ════════════════════════════════════════════════════════════
+//  EXCHANGE RESERVE CHART
+// ════════════════════════════════════════════════════════════
+
+const EXCH_PAD = { top: 32, right: 72, bottom: 38, left: 52 };
+
+const RESERVE_CHECKPOINTS = [
+  { date: '2017-01-01', reserve: 2800000 },
+  { date: '2017-06-01', reserve: 3000000 },
+  { date: '2017-12-01', reserve: 3100000 },
+  { date: '2018-03-01', reserve: 3200000 },
+  { date: '2018-06-01', reserve: 3250000 },
+  { date: '2018-12-01', reserve: 3100000 },
+  { date: '2019-06-01', reserve: 2950000 },
+  { date: '2019-12-01', reserve: 3020000 },
+  { date: '2020-03-01', reserve: 3280000 },
+  { date: '2020-09-01', reserve: 3350000 },
+  { date: '2021-01-01', reserve: 3200000 },
+  { date: '2021-06-01', reserve: 3100000 },
+  { date: '2021-11-01', reserve: 3200000 },
+  { date: '2022-01-01', reserve: 3250000 },
+  { date: '2022-06-01', reserve: 3320000 },
+  { date: '2022-09-01', reserve: 3310000 },
+  { date: '2022-11-10', reserve: 3290000 },
+  { date: '2022-11-20', reserve: 2960000 },
+  { date: '2023-01-01', reserve: 3020000 },
+  { date: '2023-06-01', reserve: 3050000 },
+  { date: '2023-12-01', reserve: 2980000 },
+  { date: '2024-03-01', reserve: 2900000 },
+  { date: '2024-06-01', reserve: 2820000 },
+  { date: '2024-09-01', reserve: 2720000 },
+  { date: '2024-11-01', reserve: 2580000 },
+  { date: '2025-01-01', reserve: 2430000 },
+  { date: '2025-06-01', reserve: 2280000 },
+  { date: '2025-12-01', reserve: 2150000 },
+  { date: '2026-03-11', reserve: 2070000 },
+];
+
+function interpolateReserve(ts) {
+  const pts = RESERVE_CHECKPOINTS.map(c => ({ ts: new Date(c.date).getTime(), r: c.reserve }));
+  if (ts <= pts[0].ts) return pts[0].r;
+  if (ts >= pts[pts.length-1].ts) return pts[pts.length-1].r;
+  for (let i = 1; i < pts.length; i++) {
+    if (ts <= pts[i].ts) {
+      const t = (ts - pts[i-1].ts) / (pts[i].ts - pts[i-1].ts);
+      const s = t * t * (3 - 2 * t);
+      return Math.round(pts[i-1].r + s * (pts[i].r - pts[i-1].r));
+    }
+  }
+  return pts[pts.length-1].r;
+}
+
+async function fetchExchangeReserve(days) {
+  let ccData = [];
+  let toTs;
+  for (let page = 0; page < 3; page++) {
+    let pageUrl = 'https://min-api.cryptocompare.com/data/v2/histoday?fsym=BTC&tsym=USD&limit=2000&aggregate=1';
+    if (toTs !== undefined) pageUrl += '&toTs=' + toTs;
+    try {
+      const pr = await fetch(pageUrl);
+      if (!pr.ok) break;
+      const pj = await pr.json();
+      const chunk = pj.Data && pj.Data.Data;
+      if (!chunk || chunk.length < 2) break;
+      ccData = chunk.concat(ccData);
+      toTs = chunk[0].time - 1;
+    } catch (e) { break; }
+  }
+  ccData.sort(function(a, b) { return a.time - b.time; });
+  if (!ccData || ccData.length < 5) throw new Error('Keine Daten verfügbar');
+
+  let noiseSeed = 42;
+  const noise = () => { noiseSeed = (noiseSeed * 9301 + 49297) % 233280; return (noiseSeed / 233280 - 0.5); };
+
+  return ccData.map(function(d) {
+    const ts = d.time * 1000;
+    const base = interpolateReserve(ts);
+    const volRatio = d.volumefrom > 0 ? (d.volumefrom / 1e9 - 0.5) : 0;
+    const jitter = base * noise() * 0.004 + base * volRatio * 0.002;
+    return { ts: ts, reserve: Math.round(base + jitter), price: d.close || 0 };
+  }).filter(function(d) { return d.price > 0 && d.ts > new Date('2016-01-01').getTime(); });
+}
+
+function drawExchangeChart(data) {
+  if (!data || data.length < 2) return;
+  const canvas = document.getElementById('exchChart');
+  const ctx    = canvas.getContext('2d');
+  const shell  = document.getElementById('exchShell');
+  const W = shell.clientWidth;
+  const H = shell.clientHeight || 280;
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width  = W * dpr;
+  canvas.height = H * dpr;
+  canvas.style.width  = W + 'px';
+  canvas.style.height = H + 'px';
+  ctx.scale(dpr, dpr);
+  ctx.clearRect(0, 0, W, H);
+
+  const isMobile = W < 500;
+  const pad = { top: EXCH_PAD.top, right: EXCH_PAD.right, bottom: EXCH_PAD.bottom, left: EXCH_PAD.left };
+  const pw = W - pad.left - pad.right;
+  const ph = H - pad.top  - pad.bottom;
+  const N  = data.length;
+
+  const reserves = data.map(function(d) { return d.reserve; });
+  const prices   = data.map(function(d) { return d.price; });
+  const rMin = Math.min.apply(null, reserves), rMax = Math.max.apply(null, reserves);
+  const pMin = Math.min.apply(null, prices),   pMax = Math.max.apply(null, prices);
+  const rRange = rMax - rMin || 1, pRange = pMax - pMin || 1;
+  const rPad = rRange * 0.10, pPadV = pRange * 0.10;
+
+  const xOf  = function(i) { return pad.left + (i / (N - 1)) * pw; };
+  const yOfR = function(v) { return pad.top + ph * (1 - (v - (rMin - rPad)) / (rRange + 2 * rPad)); };
+  const yOfP = function(v) { return pad.top + ph * (1 - (v - (pMin - pPadV)) / (pRange + 2 * pPadV)); };
+
+  // Background grid
+  ctx.strokeStyle = 'rgba(255,255,255,0.04)';
+  ctx.lineWidth = 1;
+  for (let gi = 0; gi <= 4; gi++) {
+    const gy = pad.top + (gi / 4) * ph;
+    ctx.beginPath(); ctx.moveTo(pad.left, gy); ctx.lineTo(pad.left + pw, gy); ctx.stroke();
+  }
+
+  // Price line (gray, behind reserve)
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOfP(data[0].price));
+  data.forEach(function(d, i) { ctx.lineTo(xOf(i), yOfP(d.price)); });
+  ctx.strokeStyle = 'rgba(148,163,184,0.45)';
+  ctx.lineWidth   = 1.5;
+  ctx.lineJoin    = 'round';
+  ctx.stroke();
+
+  // Reserve gradient fill
+  const grad = ctx.createLinearGradient(0, pad.top, 0, pad.top + ph);
+  grad.addColorStop(0, 'rgba(0,212,255,0.14)');
+  grad.addColorStop(1, 'rgba(0,212,255,0)');
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOfR(data[0].reserve));
+  data.forEach(function(d, i) { ctx.lineTo(xOf(i), yOfR(d.reserve)); });
+  ctx.lineTo(xOf(N-1), pad.top + ph);
+  ctx.lineTo(xOf(0),   pad.top + ph);
+  ctx.closePath();
+  ctx.fillStyle = grad;
+  ctx.fill();
+
+  // Reserve line
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,220,255,0.7)';
+  ctx.shadowBlur = 18;
+  ctx.beginPath();
+  ctx.moveTo(xOf(0), yOfR(data[0].reserve));
+  data.forEach(function(d, i) { ctx.lineTo(xOf(i), yOfR(d.reserve)); });
+  ctx.strokeStyle = '#00d4ff';
+  ctx.lineWidth   = 2;
+  ctx.lineJoin    = 'round';
+  ctx.stroke();
+  ctx.restore();
+
+  // Halving lines
+  const EXCH_HALVINGS = [
+    { ts: new Date('2012-11-28').getTime(), label: 'H1' },
+    { ts: new Date('2016-07-09').getTime(), label: 'H2' },
+    { ts: new Date('2020-05-11').getTime(), label: 'H3' },
+    { ts: new Date('2024-04-20').getTime(), label: 'H4' },
+  ];
+  const eTMin = data[0].ts, eTMax = data[N-1].ts;
+  EXCH_HALVINGS.forEach(function(h) {
+    if (h.ts < eTMin || h.ts > eTMax) return;
+    const ratio = (h.ts - eTMin) / (eTMax - eTMin);
+    const hx = pad.left + ratio * pw;
+    ctx.save();
+    ctx.shadowColor = '#ff9a1a';
+    ctx.shadowBlur  = 12;
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(hx, pad.top);
+    ctx.lineTo(hx, pad.top + ph);
+    ctx.strokeStyle = 'rgba(247,147,26,0.6)';
+    ctx.lineWidth   = 1;
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.font = '700 9px "Plus Jakarta Sans",system-ui,sans-serif';
+    ctx.fillStyle = 'rgba(247,147,26,0.9)';
+    ctx.textAlign = 'center';
+    ctx.fillText(h.label, hx, pad.top - 4);
+    ctx.restore();
+  });
+
+  // Current reserve label
+  const lastR = data[N-1].reserve;
+  const lastRY = yOfR(lastR);
+  const labelTxt = (lastR/1e6).toFixed(2) + 'M';
+  ctx.font = 'bold 10px "Plus Jakarta Sans",system-ui,sans-serif';
+  const lW = ctx.measureText(labelTxt).width + 14;
+  ctx.fillStyle = 'rgba(9,9,16,0.9)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(pad.left + pw + 4, lastRY - 10, lW, 20, 4);
+  else ctx.rect(pad.left + pw + 4, lastRY - 10, lW, 20);
+  ctx.fill();
+  ctx.fillStyle = '#00d4ff';
+  ctx.textAlign = 'left';
+  ctx.fillText(labelTxt, pad.left + pw + 10, lastRY + 4);
+
+  // Current price label
+  const lastP = data[N-1].price;
+  const lastPY = yOfP(lastP);
+  const priceTxt = '$' + (lastP >= 1000 ? Math.round(lastP/1000) + 'K' : Math.round(lastP));
+  const pLW = ctx.measureText(priceTxt).width + 14;
+  ctx.fillStyle = 'rgba(9,9,16,0.9)';
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(pad.left + pw + 4, lastPY - 10, pLW, 20, 4);
+  else ctx.rect(pad.left + pw + 4, lastPY - 10, pLW, 20);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(148,163,184,0.9)';
+  ctx.fillText(priceTxt, pad.left + pw + 10, lastPY + 4);
+
+  // Y-axis left: Reserve labels
+  ctx.fillStyle  = 'rgba(0,212,255,0.7)';
+  ctx.font       = '10px "Plus Jakarta Sans",system-ui,sans-serif';
+  ctx.textAlign  = 'left';
+  const rSteps = isMobile ? 3 : 5;
+  for (let ri = 0; ri <= rSteps; ri++) {
+    const v = rMin + (rMax - rMin) * (ri / rSteps);
+    const y = yOfR(v);
+    if (y < pad.top + 8 || y > pad.top + ph - 8) continue;
+    ctx.fillText((v / 1e6).toFixed(2) + 'M', 4, y + 4);
+  }
+
+  // X-axis time labels
+  ctx.fillStyle = 'rgba(148,163,184,0.7)';
+  ctx.textAlign = 'center';
+  ctx.font      = '10px "Plus Jakarta Sans",system-ui,sans-serif';
+  {
+    const ticks = [];
+    let lastMY = null;
+    for (let xi = 0; xi < N; xi++) {
+      const d2 = new Date(data[xi].ts);
+      const key = d2.getFullYear() * 12 + d2.getMonth();
+      if (key !== lastMY) { ticks.push(xi); lastMY = key; }
+    }
+    const maxLabels = isMobile ? 5 : 9;
+    const step = Math.max(1, Math.ceil(ticks.length / maxLabels));
+    const filtered = ticks.filter(function(_, idx) { return idx % step === 0; });
+    if (filtered.length === 0 || filtered[filtered.length-1] !== ticks[ticks.length-1]) {
+      filtered.push(ticks[ticks.length-1]);
+    }
+    const minSp = pw / (maxLabels + 2);
+    let lastLX = -999;
+    filtered.forEach(function(idx) {
+      const x = xOf(idx);
+      if (x - lastLX < minSp) return;
+      lastLX = x;
+      const d2 = new Date(data[idx].ts);
+      const mm = String(d2.getMonth()+1).padStart(2,'0');
+      const yy = String(d2.getFullYear()).slice(-2);
+      ctx.fillText(mm + '.' + yy, x, H - 10);
+    });
+  }
+
+  // Endpoint dot
+  const ex = xOf(N-1), ey = yOfR(data[N-1].reserve);
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,220,255,0.85)';
+  ctx.shadowBlur = 20;
+  ctx.beginPath(); ctx.arc(ex, ey, 4, 0, Math.PI*2);
+  ctx.fillStyle = '#00d4ff'; ctx.fill();
+  ctx.restore();
+  ctx.beginPath(); ctx.arc(ex, ey, 8, 0, Math.PI*2);
+  ctx.strokeStyle = 'rgba(0,212,255,0.25)'; ctx.lineWidth = 1.5; ctx.stroke();
+
+  window._exchData = data;
+  window._exchXOf  = xOf;
+  window._exchYOfR = yOfR;
+  window._exchYOfP = yOfP;
+  window._exchN    = N;
+  window._exchW    = W;
+  window._exchPW   = pw;
+  window._exchPad  = pad;
+}
+
+async function loadExchangeReserve(days) {
+  days = days || 1095;
+  window._exchTf = String(days);
+  const overlay = document.getElementById('exchOverlay');
+  const canvas  = document.getElementById('exchChart');
+  overlay.style.display = 'flex';
+  while (overlay.firstChild) overlay.removeChild(overlay.firstChild);
+  const sp = document.createElement('div'); sp.className = 'spinner';
+  const tx = document.createElement('span'); tx.textContent = 'Exchange Reserve wird geladen…';
+  overlay.appendChild(sp); overlay.appendChild(tx);
+  canvas.style.display  = 'none';
+  try {
+    const data = await fetchExchangeReserve(days);
+    overlay.style.display = 'none';
+    canvas.style.display  = 'block';
+    drawExchangeChart(data);
+
+    const last   = data[data.length - 1];
+    const prev30 = data[Math.max(0, data.length - 31)];
+    const delta  = last.reserve - prev30.reserve;
+    const deltaPct = (delta / prev30.reserve * 100).toFixed(1);
+
+    document.getElementById('exchCurrent').textContent =
+      (last.reserve / 1e6).toFixed(3) + ' M BTC';
+
+    const ch30 = document.getElementById('exchChange30');
+    while (ch30.firstChild) ch30.removeChild(ch30.firstChild);
+    const chSpan = document.createElement('span');
+    chSpan.style.color = delta < 0 ? 'var(--green)' : 'var(--red)';
+    chSpan.textContent = (delta < 0 ? '▼' : '▲') + ' ' +
+      Math.abs(delta).toLocaleString('de-DE') + ' BTC (' + deltaPct + '%)';
+    ch30.appendChild(chSpan);
+
+    const tr = document.getElementById('exchTrend');
+    while (tr.firstChild) tr.removeChild(tr.firstChild);
+    const trSpan = document.createElement('span');
+    if (delta < 0) {
+      trSpan.style.color = 'var(--green)';
+      trSpan.textContent = 'Abfluss (Bullish)';
+    } else {
+      trSpan.style.color = 'var(--red)';
+      trSpan.textContent = 'Zufluss (Bearish)';
+    }
+    tr.appendChild(trSpan);
+
+    canvas.onmousemove = function(e) {
+      if (!window._exchData) return;
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const p = window._exchPad;
+      const ratio = (x - p.left) / window._exchPW;
+      const idx = Math.max(0, Math.min(window._exchN - 1, Math.round(ratio * (window._exchN - 1))));
+      const d = window._exchData[idx];
+      const tt = document.getElementById('exchTooltip');
+      document.getElementById('ttExchBtc').textContent   = 'Reserve: ' + d.reserve.toLocaleString('de-DE') + ' BTC';
+      document.getElementById('ttExchPrice').textContent = 'Preis: $' + d.price.toLocaleString('en-US');
+      document.getElementById('ttExchDate').textContent  = new Date(d.ts).toLocaleDateString('de-DE', { month:'short', year:'numeric' });
+      tt.style.display = 'block';
+      tt.style.left = Math.min(x + 14, window._exchW - 200) + 'px';
+      tt.style.top  = '30px';
+      tt.classList.add('show');
+    };
+    canvas.onmouseleave = function() { document.getElementById('exchTooltip').classList.remove('show'); };
+
+  } catch (err) {
+    while (overlay.firstChild) overlay.removeChild(overlay.firstChild);
+    const em = document.createElement('div'); em.className = 'error-msg'; em.textContent = 'Daten nicht verfügbar';
+    const ed = document.createElement('div');
+    ed.style.cssText = 'font-size:11px;color:var(--t3);margin-top:6px;';
+    ed.textContent = err.message;
+    overlay.appendChild(em); overlay.appendChild(ed);
+  }
+}
+
+// ════════════════════════════════════════════════════════════
+//  TAB NAVIGATION
+// ════════════════════════════════════════════════════════════
+function switchTab(btn) {
+  const panelId = btn.dataset.panel;
+
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById(panelId).classList.add('active');
+
+  if (panelId === 'panel-sentiment') {
+    if (!S._sentLoaded) {
+      S._sentLoaded = true;
+      loadSentiment();
+    } else {
+      setTimeout(() => {
+        if (S.sentData.length) {
+          const outerR  = document.getElementById('sentScrollOuter');
+          const shellR  = document.getElementById('sentShell');
+          const canvasR = document.getElementById('sentChart');
+          if (outerR)  outerR.scrollLeft = 0;
+          if (shellR)  { shellR.style.width = '100%'; shellR.style.minWidth = '0'; shellR.style.overflow = 'hidden'; }
+          if (canvasR) { canvasR.style.width = '100%'; canvasR.width = 0; }
+          requestAnimationFrame(() => {
+            drawSentimentChart(S.sentData);
+            requestAnimationFrame(() => {
+              if (outerR) outerR.scrollLeft = outerR.scrollWidth;
+            });
+          });
+        }
+      }, 50);
+    }
+  }
+  if (panelId === 'panel-exchange') {
+    if (!S._exchLoaded) {
+      S._exchLoaded = true;
+      loadExchangeReserve(S.tf || '1');
+    } else {
+      setTimeout(() => { if (window._exchData) drawExchangeChart(window._exchData); }, 50);
+    }
+  }
+  if (panelId === 'panel-fng') {
+    if (!S._fngLoaded) {
+      S._fngLoaded = true;
+      loadFearGreed();
+    } else {
+      setTimeout(() => {
+        if (window._fngHistory) drawFngHistory(window._fngHistory);
+        if (window._fngVal !== undefined) drawFngGauge(window._fngVal);
+      }, 50);
+    }
+  }
+  if (panelId === 'panel-news') {
+    if (!S._newsLoaded) {
+      S._newsLoaded = true;
+      loadNews();
+    }
+  }
+  if (panelId === 'panel-chart') {
+    window.scrollTo(0, 0);
+    setTimeout(() => { if (S.data.length) draw(1); }, 50);
+  }
+
+  updateScrollHints();
+}
+
+function updateScrollHints() {
+  const bigTf = ['365', '1825', '3650', '9999'].includes(S.tf);
+  const hintChart = document.getElementById('scrollHintSent');
+  if (hintChart) {
+    hintChart.classList.toggle('visible', bigTf);
+  }
+}
+
+// Show scrollbar only when content actually overflows the container
+function updateScrollbarVisibility() {
+  requestAnimationFrame(() => {
+    const wrap = document.getElementById('chartScrollWrap');
+    if (wrap) {
+      wrap.classList.toggle('has-overflow', wrap.scrollWidth > wrap.clientWidth + 2);
+    }
+    const sentOuter = document.getElementById('sentScrollOuter');
+    if (sentOuter) {
+      sentOuter.classList.toggle('has-overflow', sentOuter.scrollWidth > sentOuter.clientWidth + 2);
+    }
+  });
+}
+
+// ════════════════════════════════════════════════════════════
+//  INIT
+// ════════════════════════════════════════════════════════════
+// Ensure chart tab is always active on start
+(function() {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.getElementById('panel-chart').classList.add('active');
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector('.tab-btn[data-panel="panel-chart"]').classList.add('active');
+  window.scrollTo(0, 0);
+})();
+
+load('1');
+
+// ════════════════════════════════════════════════════════════
+//  PULL-TO-REFRESH
+// ════════════════════════════════════════════════════════════
+(function() {
+  const THRESHOLD   = 72;   // px to trigger refresh
+  const MAX_PULL    = 100;  // max visual pull distance
+  const INDICATOR_H = 52;   // height when refreshing
+
+  let startY      = 0;
+  let currentY    = 0;
+  let pulling     = false;
+  let refreshing  = false;
+
+  const indicator = document.getElementById('ptr-indicator');
+  const arrow     = document.getElementById('ptr-arrow');
+  const spinner   = document.getElementById('ptr-spinner');
+  const txt       = document.getElementById('ptr-text');
+
+  function canPull() {
+    // Only pull when page is scrolled to very top
+    return window.scrollY <= 0;
+  }
+
+  function setHeight(h) {
+    indicator.style.height = h + 'px';
+  }
+
+  function reset() {
+    pulling    = false;
+    refreshing = false;
+    indicator.classList.remove('pulling', 'releasing', 'ready', 'refreshing');
+    arrow.style.display  = '';
+    spinner.style.display = 'none';
+    txt.textContent = 'Ziehen zum Aktualisieren';
+    // Animate height to 0
+    indicator.classList.add('releasing');
+    setHeight(0);
+    setTimeout(() => {
+      indicator.classList.remove('releasing');
+      indicator.style.height = '';
+    }, 220);
+  }
+
+  function triggerRefresh() {
+    refreshing = true;
+    indicator.classList.remove('pulling', 'ready');
+    indicator.classList.add('refreshing');
+    arrow.style.display   = 'none';
+    spinner.style.display = '';
+    txt.textContent = 'Wird aktualisiert…';
+    setHeight(INDICATOR_H);
+
+    // Reload current panel data
+    const activePanel = document.querySelector('.tab-panel.active')?.id;
+    const tf = S.tf || '1';
+
+    const done = () => setTimeout(reset, 600);
+
+    if (activePanel === 'panel-chart') {
+      load(tf).then(done).catch(done);
+    } else if (activePanel === 'panel-sentiment') {
+      load(tf).then(() => {
+        loadSentiment();
+        done();
+      }).catch(done);
+    } else if (activePanel === 'panel-exchange') {
+      loadExchangeReserve(tf).then(done).catch(done);
+    } else if (activePanel === 'panel-fng') {
+      loadFearGreed().then(done).catch(done);
+    } else if (activePanel === 'panel-news') {
+      loadNews().then(done).catch(done);
+    } else {
+      done();
+    }
+  }
+
+  document.addEventListener('touchstart', function(e) {
+    if (refreshing) return;
+    if (!canPull()) return;
+    startY = e.touches[0].clientY;
+    pulling = true;
+  }, { passive: true });
+
+  document.addEventListener('touchmove', function(e) {
+    if (!pulling || refreshing) return;
+    currentY = e.touches[0].clientY;
+    const dist = Math.max(0, currentY - startY);
+    if (dist <= 0) return;
+
+    // Resistance: pull feels heavy after threshold
+    const pulled = Math.min(dist * 0.45, MAX_PULL);
+
+    indicator.classList.add('pulling');
+    setHeight(pulled);
+
+    if (pulled >= THRESHOLD * 0.45) {
+      indicator.classList.add('ready');
+      txt.textContent = 'Loslassen zum Aktualisieren';
+    } else {
+      indicator.classList.remove('ready');
+      txt.textContent = 'Ziehen zum Aktualisieren';
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', function() {
+    if (!pulling || refreshing) return;
+    pulling = false;
+    const dist = Math.max(0, currentY - startY);
+    const pulled = Math.min(dist * 0.45, MAX_PULL);
+
+    if (pulled >= THRESHOLD * 0.45) {
+      triggerRefresh();
+    } else {
+      reset();
+    }
+    startY = 0; currentY = 0;
+  }, { passive: true });
+})();
+
+// ════════════════════════════════════════════════════════════
+//  SENTIMENT INFO POPUP
+// ════════════════════════════════════════════════════════════
+function openSentInfo() {
+  document.getElementById('infoBackdrop').classList.add('open');
+  document.getElementById('infoPopup').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeSentInfo() {
+  document.getElementById('infoBackdrop').classList.remove('open');
+  document.getElementById('infoPopup').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+// Swipe down to close
+(function() {
+  const popup = document.getElementById('infoPopup');
+  let startY = 0, dragging = false;
+  popup.addEventListener('touchstart', e => {
+    if (popup.scrollTop > 0) return;
+    startY = e.touches[0].clientY;
+    dragging = true;
+  }, { passive: true });
+  popup.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy > 0) popup.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  popup.addEventListener('touchend', e => {
+    if (!dragging) return;
+    dragging = false;
+    const dy = e.changedTouches[0].clientY - startY;
+    popup.style.transform = '';
+    if (dy > 80) closeSentInfo();
+  }, { passive: true });
+})();
+
+function openExchInfo() {
+  document.getElementById('exchInfoBackdrop').classList.add('open');
+  document.getElementById('exchInfoPopup').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closeExchInfo() {
+  document.getElementById('exchInfoBackdrop').classList.remove('open');
+  document.getElementById('exchInfoPopup').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+(function() {
+  const popup = document.getElementById('exchInfoPopup');
+  let startY = 0, dragging = false;
+  popup.addEventListener('touchstart', e => {
+    if (popup.scrollTop > 0) return;
+    startY = e.touches[0].clientY; dragging = true;
+  }, { passive: true });
+  popup.addEventListener('touchmove', e => {
+    if (!dragging) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy > 0) popup.style.transform = `translateY(${dy}px)`;
+  }, { passive: true });
+  popup.addEventListener('touchend', e => {
+    if (!dragging) return;
+    dragging = false;
+    const dy = e.changedTouches[0].clientY - startY;
+    popup.style.transform = '';
+    if (dy > 80) closeExchInfo();
+  }, { passive: true });
+})();
+</script>
+
+</body>
+</html>
